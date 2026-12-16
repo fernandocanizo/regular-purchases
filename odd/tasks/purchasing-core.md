@@ -68,6 +68,8 @@ proceeds without it; the editing path waits for the user's answer.
 - [x] T2 — `Purchasing.Schedule.next_due/2` and `outstanding/3`, pure, exhaustive tests. S1,S2,S3,S5. Route: inline. Status: done, commit `3b99c60`, RED 0/26 observed then GREEN 26/26.
 - [x] T3 — Ecto schemas + migrations: `categories`, `items`, `purchases`. S1,S3,S8. Route: inline. Status: done, commit `06286be`, RED (modules absent) then GREEN 53/53 suite.
 - [x] T4 — `Purchasing` context: queries and settle commands. S3,S5. Route: inline. Status: done, commit `946e2b1`, RED 0/18 then GREEN 18/18.
+- [x] T5 — `RegularPurchases.Clock`: every time by the phone, never UTC. Route: inline. Status: done, commit `3d52cef`, RED 0/3 then GREEN 3/3.
+- [x] T6 — item and category CRUD. S1,S3,S6. Route: inline. Status: done, commit `bf56d35`, RED 0/27 then GREEN 101/101 suite.
 
 ## Log
 
@@ -162,3 +164,39 @@ on list rows, S7) needs the device and the user's attention; S7 is the only
 requirement at risk of not being deliverable. Nothing in this feature has run on
 the phone yet: `mix mob.deploy --native` and an on-device check of the new
 migration are the first things to do when the phone is back.
+
+**L14 — user directive (2026-12-16), verbatim:** *"keep going with the items and
+categories CRUD. Regarding 2, the app should write times according to phone, not
+UTC"*
+
+**L15 — T5, the clock (`3d52cef`).** The dates that carry meaning were already
+local, since the context takes them as arguments; the only UTC values left in
+the database were Ecto's `inserted_at`/`updated_at`, which defaulted to
+`NaiveDateTime.utc_now/0`. Both schemas now autogenerate through
+`RegularPurchases.Clock.local_now/0`. `Clock` is the single place the clock is
+read: `today/0`, `local_now/0`, `current_period/0`.
+
+**Unverified, needs the device:** `:calendar.local_time/0` resolves through the
+OS timezone database, and Android is expected to set the process timezone from
+the system setting, but that is not confirmed. Verified on the host only
+(local `01:52` vs UTC `04:52`, offset `-0300`). Check it on the first deploy
+that writes a row.
+
+**L16 — T6, CRUD (`bf56d35`).** Categories and items both full CRUD. Two
+decisions worth recording:
+
+1. `delete_item/1` refuses with `{:error, :has_purchases}` once anything has
+   been bought against the item. `purchases.item_id` cascades on delete, so
+   without that guard deleting an item would silently destroy its purchase
+   history. Retiring is the ordinary path; deletion is only for a mistyped
+   entry never bought. The spec says "`active` rather than deletion" and says
+   nothing about deleting a mistake, so this is an interpretation, flagged.
+2. `delete_category/1` leaves items uncategorised rather than refusing, since
+   the foreign key is `ON DELETE SET NULL` — dropping a filter chip should not
+   take the things bought with it.
+
+`outstanding/2` and `list_items/1` now share one private `items_query/1`
+instead of two queries that could drift.
+
+**L17 — still not done.** Screens (S4 UI, S6 chips, S7 gestures), exports (S9),
+and Spike 2. Nothing in this feature has run on the phone.
