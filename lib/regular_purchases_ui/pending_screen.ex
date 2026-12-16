@@ -439,16 +439,21 @@ defmodule RegularPurchasesUi.PendingScreen do
 
     ~MOB"""
     <Column id={"line-" <> to_string(line.item.id) <> "-" <> period} fill_width={true}>
-      <Box fill_width={true} on_swipe_right={claim_tag} on_touch={touch_tag}>
+      <Box
+        fill_width={true}
+        background={strip_color(offset)}
+        on_swipe_right={claim_tag}
+        on_touch={touch_tag}
+      >
         <Row fill_width={true} padding={:space_sm}>
           <Text
             text={reveal_label(offset)}
             text_size={:sm}
-            text_color={reveal_color(offset)}
+            text_color={cue_color(offset)}
             max_lines={1}
           />
         </Row>
-        <Row fill_width={true} padding={:space_sm} offset_x={offset} background={:background}>
+        <Row fill_width={true} padding={:space_sm} offset_x={offset} background={row_color(offset)}>
           <Column weight={1}>
             <Text text={line.item.name} text_size={:base} text_color={:on_surface} max_lines={1} />
             <Text text={subtitle(line)} text_size={:xs} text_color={:muted} />
@@ -481,13 +486,30 @@ defmodule RegularPurchasesUi.PendingScreen do
   end
 
   # The cue behind the row. It says which of the two things a release will do,
-  # so the threshold is never a guess. Both read @drag_commit_dp, the same
-  # number `drag_end/3` commits on.
+  # so the threshold is never a guess. Everything here reads @drag_commit_dp,
+  # the same number `drag_end/3` commits on: the words, the strip, the lift and
+  # the contrast all turn on the one boundary, so nothing can promise a tick
+  # the threshold would refuse.
   defp reveal_label(offset) when offset >= @drag_commit_dp, do: "Release to tick"
   defp reveal_label(_short), do: "Keep sliding"
 
-  defp reveal_color(offset) when offset >= @drag_commit_dp, do: :primary
-  defp reveal_color(_short), do: :muted
+  # The strip revealed behind the row. It lives on the stationary `<Box>`
+  # rather than on a layer of its own, because the Box is already exactly the
+  # row's size: a separate reveal node would have to be told to match a height
+  # it cannot know. At rest it is the page colour, so a row that is not being
+  # dragged looks untouched.
+  defp strip_color(offset) when offset >= @drag_commit_dp, do: :primary
+  defp strip_color(+0.0), do: :background
+  defp strip_color(_sliding), do: :surface
+
+  # Contrast against whatever the strip just became.
+  defp cue_color(offset) when offset >= @drag_commit_dp, do: :on_primary
+  defp cue_color(_short), do: :muted
+
+  # The row itself lifts while it travels. It has to stay opaque whatever the
+  # colour, or the strip and the cue show through the thing sliding over them.
+  defp row_color(+0.0), do: :background
+  defp row_color(_moving), do: :surface_raised
 
   # The period is what is being settled, and S5 makes it the thing that
   # distinguishes two lines of the same item, so it is never hidden. The place

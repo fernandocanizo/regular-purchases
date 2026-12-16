@@ -56,6 +56,16 @@ defmodule RegularPurchasesUi.PendingScreenTest do
     view |> find_all(:row) |> Enum.map(& &1.props[:offset_x]) |> Enum.reject(&is_nil/1)
   end
 
+  # One `:box` per line: the stationary wrapper that carries the strip colour.
+  defp strips(view), do: view |> find_all(:box) |> Enum.map(& &1.props[:background])
+
+  defp moving_rows(view) do
+    view
+    |> find_all(:row)
+    |> Enum.filter(&is_number(&1.props[:offset_x]))
+    |> Enum.map(& &1.props[:background])
+  end
+
   # `text/1` gathers `:text` nodes only, so a Button's label is not in it. The
   # chips live in the one `:wrap`, which keeps this away from the nav buttons.
   # With no categories there are no chips and no `:wrap` at all, so `find/2`
@@ -566,6 +576,80 @@ defmodule RegularPurchasesUi.PendingScreenTest do
 
       assert assigns(view).drag == nil
       assert offsets(view) == [0.0]
+    end
+
+    test "a row at rest is not tinted at all" do
+      item!(%{name: "Omega3"})
+
+      view = mount_pending()
+
+      assert strips(view) == [:background]
+      assert moving_rows(view) == [:background]
+    end
+
+    test "the strip colours and the row lifts as soon as it starts moving" do
+      item = item!(%{name: "Omega3"})
+
+      view =
+        mount_pending()
+        |> touch(item, ~D[2026-12-01], :down, 0.0)
+        |> touch(item, ~D[2026-12-01], :move, 40.0)
+
+      assert strips(view) == [:surface]
+      assert moving_rows(view) == [:surface_raised]
+    end
+
+    test "crossing the threshold turns the strip, and the cue takes its contrast" do
+      item = item!(%{name: "Omega3"})
+
+      view =
+        mount_pending()
+        |> touch(item, ~D[2026-12-01], :down, 0.0)
+        |> touch(item, ~D[2026-12-01], :move, 120.0)
+
+      assert strips(view) == [:primary]
+      assert moving_rows(view) == [:surface_raised]
+
+      cue = find(view, :text, text: "Release to tick")
+      assert cue.props[:text_color] == :on_primary
+    end
+
+    test "sliding back below the threshold takes the highlight away again" do
+      item = item!(%{name: "Omega3"})
+
+      view =
+        mount_pending()
+        |> touch(item, ~D[2026-12-01], :down, 0.0)
+        |> touch(item, ~D[2026-12-01], :move, 120.0)
+        |> touch(item, ~D[2026-12-01], :move, 40.0)
+
+      assert strips(view) == [:surface]
+      assert find(view, :text, text: "Keep sliding").props[:text_color] == :muted
+    end
+
+    test "letting go leaves no row tinted" do
+      item = item!(%{name: "Omega3"})
+
+      view =
+        mount_pending()
+        |> touch(item, ~D[2026-12-01], :down, 0.0)
+        |> touch(item, ~D[2026-12-01], :move, 60.0)
+        |> touch(item, ~D[2026-12-01], :up, 60.0)
+
+      assert strips(view) == [:background]
+      assert moving_rows(view) == [:background]
+    end
+
+    test "only the row being dragged is highlighted" do
+      item = item!(%{name: "Gas", schedule_kind: :fixed, anchor_period: ~D[2026-11-01]})
+
+      view =
+        mount_pending()
+        |> touch(item, ~D[2026-11-01], :down, 0.0)
+        |> touch(item, ~D[2026-11-01], :move, 120.0)
+
+      assert Enum.sort(strips(view)) == [:background, :primary]
+      assert Enum.sort(moving_rows(view)) == [:background, :surface_raised]
     end
 
     test "a drag carries the price typed into the row, as the toggle does" do

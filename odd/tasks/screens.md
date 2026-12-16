@@ -548,3 +548,47 @@ feel: that `:up` arrives rather than a synthesised `:cancel` once the detector
 has consumed the drag (the bridge's own comment at `MobBridge.kt:4765` says a
 real lift is never consumed upstream of the Initial pass, which is evidence but
 not a measurement), and that the 60 Hz of re-renders keeps up.
+
+**L25 — the drag works on the device, and gains colour (2026-12-16).**
+The user confirmed the finger-tracking swipe: *"works find and provides good
+feedback"*. That settles the two things L24 left unproven on hardware: `:up`
+does arrive rather than a synthesised `:cancel` once the detector has consumed
+the drag, and the 60 Hz of re-renders keeps up.
+
+Their next request, verbatim: *"however I think we can do better: let's also
+turn a highlight, let's change the background color also while it's being
+moved, so it's better noticed"*.
+
+Three things now turn on the single `@drag_commit_dp` boundary, so the whole
+row speaks with one voice and none of it can promise a tick the threshold would
+refuse:
+
+| | at rest | sliding | past 96dp |
+|---|---|---|---|
+| strip (the `<Box>`) | `:background` | `:surface` | `:primary` |
+| the row that moves | `:background` | `:surface_raised` | `:surface_raised` |
+| the cue | "Keep sliding", `:muted` | same | "Release to tick", `:on_primary` |
+
+**The strip lives on the stationary `<Box>`, not on a reveal layer of its
+own.** This is the same structural argument as L24. A separate reveal node
+would have to match the content row's height to look like anything but a
+stripe, and it cannot know that height — the row is as tall as its tallest
+child, which depends on the item's name wrapping and on whether the
+price-error line is showing. The Box is *already* exactly that size, because
+it is the thing the row is measured inside. Colouring it costs one prop and
+cannot get the geometry wrong.
+
+**The moving row must stay opaque whatever colour it takes**, or the strip and
+the cue show through the thing sliding over them. Both of its values are, and
+`row_color/1` exists so that stays deliberate rather than incidental.
+
+At rest the strip is the page colour, so a row nobody is touching looks exactly
+as it did before. `strip_color(+0.0)` and `row_color(+0.0)` match positive zero
+explicitly, which is what Elixir 1.20 wants in a float pattern; every path into
+them returns a float (`clamp/1` returns `0.0` or a `* 1.0` product, and
+`row_offset/2`'s fallback is `0.0`), so neither can fall through to the sliding
+clause and tint a row that is standing still. A test pins that.
+
+**6 more tests**, covering rest, sliding, armed, sliding back below the
+threshold, release, and one row highlighted while its sibling is not. **269
+passing**, Credo clean, no warnings, hot-loaded onto the phone.
