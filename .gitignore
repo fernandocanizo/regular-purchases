@@ -21,9 +21,16 @@ android/app/src/main/assets/otp.zip
 android/local.properties
 android/.gradle/
 android/app/build/
+android/build/
 android/app/.cxx/
 **/.zig-cache/
 _build/mob_release/
+
+# Written by the native build before Gradle runs, regenerated every time:
+# the plugin manifest + driver tab, and the plugin Kotlin shims. Generated,
+# despite living under a source tree.
+priv/generated/
+android/app/src/main/java/io/
 
 # AI stuff
 .atl
