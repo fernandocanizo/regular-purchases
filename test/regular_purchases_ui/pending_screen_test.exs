@@ -59,6 +59,13 @@ defmodule RegularPurchasesUi.PendingScreenTest do
   # One `:box` per line: the stationary wrapper that carries the strip colour.
   defp strips(view), do: view |> find_all(:box) |> Enum.map(& &1.props[:background])
 
+  # `navigated_to/1` returns only the destination screen, so the params a push
+  # carries have to be read off the nav action itself.
+  defp pushed_params(view) do
+    {:push, _dest, params} = Map.get(view.socket.__mob__, :nav_action)
+    params
+  end
+
   defp moving_rows(view) do
     view
     |> find_all(:row)
@@ -378,8 +385,24 @@ defmodule RegularPurchasesUi.PendingScreenTest do
       %{farmacy: farmacy}
     end
 
-    test "shows every category as a chip, plus All" do
-      assert chip_labels(mount_pending()) == ["All", "Farmacy"]
+    test "shows every category as a chip, between All and the unclassified one" do
+      assert chip_labels(mount_pending()) == ["All", "Farmacy", "Sin clasificar"]
+    end
+
+    test "the unclassified chip narrows to the things with no place at all" do
+      view = render_info(mount_pending(), {:tap, {:filter, :none}})
+
+      assert Enum.map(assigns(view).lines, & &1.item.name) == ["Walnuts"]
+    end
+
+    # `nil` is "everything" and `:none` is "the ones with no place". Two
+    # different questions, so two different values.
+    test "unclassified is not the same selection as All" do
+      everything = render_info(mount_pending(), {:tap, {:filter, nil}})
+      unclassified = render_info(mount_pending(), {:tap, {:filter, :none}})
+
+      assert Enum.map(assigns(everything).lines, & &1.item.name) == ["Omega3", "Walnuts"]
+      assert Enum.map(assigns(unclassified).lines, & &1.item.name) == ["Walnuts"]
     end
 
     test "picking a chip narrows the list to that place", %{farmacy: farmacy} do
@@ -392,9 +415,25 @@ defmodule RegularPurchasesUi.PendingScreenTest do
       view =
         mount_pending()
         |> render_info({:tap, {:filter, farmacy.id}})
-        |> render_info({:tap, {:filter, :all}})
+        |> render_info({:tap, {:filter, nil}})
 
       assert Enum.map(assigns(view).lines, & &1.item.name) == ["Omega3", "Walnuts"]
+    end
+
+    test "the selection is handed to the screens this one opens", %{farmacy: farmacy} do
+      view =
+        mount_pending()
+        |> render_info({:tap, {:filter, farmacy.id}})
+        |> render_info({:tap, :open_items})
+
+      assert pushed_params(view).category_id == farmacy.id
+    end
+
+    test "a filter chosen on the Items screen is adopted here", %{farmacy: farmacy} do
+      view = render_info(mount_pending(), {:filter_changed, farmacy.id})
+
+      assert assigns(view).category_id == farmacy.id
+      assert Enum.map(assigns(view).lines, & &1.item.name) == ["Omega3"]
     end
 
     test "the chosen chip survives settling something", %{farmacy: farmacy} do

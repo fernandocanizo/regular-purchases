@@ -66,6 +66,27 @@ defmodule RegularPurchases.PurchasingItemsTest do
       assert Enum.map(Purchasing.list_items(category_id: farmacy.id), & &1.name) == ["Omega3"]
     end
 
+    test "narrows to the items with no category, which `nil` cannot ask for" do
+      assert Enum.map(Purchasing.list_items(category_id: :none), & &1.name) == ["Gas", "Walnuts"]
+    end
+
+    test "unclassified still honours the retired split" do
+      assert Enum.map(
+               Purchasing.list_items(category_id: :none, include_inactive: true),
+               & &1.name
+             ) ==
+               ["Aspirin", "Gas", "Walnuts"]
+    end
+
+    # `nil` means "do not filter" and `:none` means "filter to the unplaced".
+    test "`nil` and `:none` are different questions" do
+      everything = Enum.map(Purchasing.list_items(category_id: nil), & &1.name)
+      unplaced = Enum.map(Purchasing.list_items(category_id: :none), & &1.name)
+
+      assert everything == ["Gas", "Omega3", "Walnuts"]
+      assert unplaced == ["Gas", "Walnuts"]
+    end
+
     test "preloads the category so the list can show it" do
       assert [%{category: nil} | _] =
                Purchasing.list_items(category_id: nil) |> Enum.sort_by(& &1.name)

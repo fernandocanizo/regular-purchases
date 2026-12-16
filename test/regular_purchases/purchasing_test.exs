@@ -45,6 +45,15 @@ defmodule RegularPurchases.PurchasingTest do
       assert [%{item: %{name: "Omega3"}}] =
                Purchasing.outstanding(~D[2026-12-01], category_id: farmacy.id)
     end
+
+    test "can be narrowed to the things with no category (S6)" do
+      farmacy = Repo.insert!(Category.changeset(%Category{}, %{name: "Farmacy"}))
+      item!(name: "Omega3", category_id: farmacy.id)
+      item!(name: "Walnuts")
+
+      assert [%{item: %{name: "Walnuts"}}] =
+               Purchasing.outstanding(~D[2026-12-01], category_id: :none)
+    end
   end
 
   describe "settle/3" do

@@ -15,6 +15,7 @@ defmodule RegularPurchasesUi.ItemsScreen do
   use Mob.Screen
 
   alias RegularPurchases.Purchasing
+  alias RegularPurchasesUi.PlaceFilter
 
   @impl Mob.Screen
   def mount(params, _session, socket) do
@@ -23,6 +24,7 @@ defmodule RegularPurchasesUi.ItemsScreen do
       |> Mob.Socket.assign(
         notify: Map.get(params, :notify),
         today: Map.get(params, :today),
+        category_id: Map.get(params, :category_id),
         pending_delete: nil,
         error: nil
       )
@@ -48,6 +50,8 @@ defmodule RegularPurchasesUi.ItemsScreen do
         />
         <Button text="Add an item" on_tap={add} />
         <Text :if={@error} text={@error} text_size={:xs} text_color={:error} padding_top={8} />
+        <Spacer size={16} />
+        {PlaceFilter.chips(@categories, @category_id, &{self(), {:filter, &1}})}
         <Spacer size={16} />
         {section(assigns.active, assigns.retired)}
         {retired_section(assigns.retired)}
@@ -123,6 +127,13 @@ defmodule RegularPurchasesUi.ItemsScreen do
   # there until something else happened to reload it.
   def handle_info(:purchasing_changed, socket), do: {:noreply, changed(socket)}
 
+  def handle_info({:tap, {:filter, selection}}, socket) do
+    socket = socket |> Mob.Socket.assign(:category_id, selection) |> load()
+    tell_below(socket, {:filter_changed, socket.assigns.category_id})
+
+    {:noreply, socket}
+  end
+
   def handle_info({:tap, :back}, socket), do: {:noreply, Mob.Socket.pop_screen(socket)}
 
   def handle_info(_message, socket), do: {:noreply, socket}
@@ -140,18 +151,33 @@ defmodule RegularPurchasesUi.ItemsScreen do
   end
 
   defp changed(socket) do
-    if socket.assigns.notify, do: send(socket.assigns.notify, :purchasing_changed)
+    tell_below(socket, :purchasing_changed)
 
     load(socket)
   end
 
+  # Nothing re-mounts on pop (see `guides/navigation.md`), so a screen that
+  # changes something the one below is showing has to say so.
+  defp tell_below(socket, message) do
+    if socket.assigns.notify, do: send(socket.assigns.notify, message)
+  end
+
   defp load(socket) do
+    categories = Purchasing.list_categories()
+    category_id = PlaceFilter.keep(socket.assigns.category_id, categories)
+    opts = [include_inactive: true] ++ PlaceFilter.query_opts(category_id)
+
     {active, retired} =
-      [include_inactive: true]
+      opts
       |> Purchasing.list_items()
       |> Enum.split_with(& &1.active)
 
-    Mob.Socket.assign(socket, active: active, retired: retired)
+    Mob.Socket.assign(socket,
+      active: active,
+      retired: retired,
+      categories: categories,
+      category_id: category_id
+    )
   end
 
   # ── pieces of the tree ─────────────────────────────────────────────────────

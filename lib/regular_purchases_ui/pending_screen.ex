@@ -41,6 +41,7 @@ defmodule RegularPurchasesUi.PendingScreen do
   alias RegularPurchases.Clock
   alias RegularPurchases.Purchasing
   alias RegularPurchasesUi.Money
+  alias RegularPurchasesUi.PlaceFilter
 
   @impl Mob.Screen
   def mount(params, _session, socket) do
@@ -82,7 +83,7 @@ defmodule RegularPurchasesUi.PendingScreen do
         <Text text={month_label(@today)} text_size={:sm} text_color={:muted} padding_bottom={4} />
         {badge(assigns)}
         <Spacer size={16} />
-        {chips(assigns)}
+        {PlaceFilter.chips(@categories, @category_id, &{self(), {:filter, &1}})}
         <Spacer size={16} />
         {lines(assigns)}
         <Spacer size={24} />
@@ -149,12 +150,15 @@ defmodule RegularPurchasesUi.PendingScreen do
   @drag_max_dp 160
 
   @impl Mob.Screen
-  def handle_info({:tap, {:filter, :all}}, socket) do
-    {:noreply, socket |> Mob.Socket.assign(:category_id, nil) |> load()}
+  def handle_info({:tap, {:filter, selection}}, socket) do
+    {:noreply, socket |> Mob.Socket.assign(:category_id, selection) |> load()}
   end
 
-  def handle_info({:tap, {:filter, id}}, socket) do
-    {:noreply, socket |> Mob.Socket.assign(:category_id, id) |> load()}
+  # The Items screen changed the place filter. The two screens show one
+  # selection between them, so this screen adopts it rather than keeping a
+  # second opinion about what the user is looking at.
+  def handle_info({:filter_changed, selection}, socket) do
+    {:noreply, socket |> Mob.Socket.assign(:category_id, selection) |> load()}
   end
 
   # A toggle that goes back to false is not an undo: the purchase is already a
@@ -313,7 +317,11 @@ defmodule RegularPurchasesUi.PendingScreen do
   # change back (nothing re-mounts on pop) and the date this screen is working
   # from, so a test that fixes `today` fixes it for the whole stack.
   defp push(socket, screen) do
-    Mob.Socket.push_screen(socket, screen, %{notify: self(), today: read_today(socket)})
+    Mob.Socket.push_screen(socket, screen, %{
+      notify: self(),
+      today: read_today(socket),
+      category_id: socket.assigns.category_id
+    })
   end
 
   defp find_line(socket, item_id, period) do
@@ -325,14 +333,8 @@ defmodule RegularPurchasesUi.PendingScreen do
   defp load(socket) do
     categories = Purchasing.list_categories()
 
-    # A place deleted on another screen must not leave this one filtered by
-    # something that no longer exists: that reads as "nothing pending" with no
-    # chip highlighted, which is a lie.
-    category_id =
-      if Enum.any?(categories, &(&1.id == socket.assigns.category_id)),
-        do: socket.assigns.category_id
-
-    opts = if category_id, do: [category_id: category_id], else: []
+    category_id = PlaceFilter.keep(socket.assigns.category_id, categories)
+    opts = PlaceFilter.query_opts(category_id)
     today = read_today(socket)
 
     Mob.Socket.assign(socket,
@@ -371,43 +373,6 @@ defmodule RegularPurchasesUi.PendingScreen do
       padding={:space_sm}
       fill_width={false}
       corner_radius={:radius_pill}
-      on_tap={tap}
-    />
-    """
-  end
-
-  defp chips(%{categories: []}), do: %{type: :column, props: %{}, children: []}
-
-  defp chips(assigns) do
-    all = chip("All", :all, is_nil(assigns.category_id))
-
-    named =
-      Enum.map(assigns.categories, fn category ->
-        # Tagged by id, not name: two places may share a name, and a tag is
-        # matched by equality.
-        chip(category.name, category.id, category.id == assigns.category_id)
-      end)
-
-    %{
-      type: :wrap,
-      props: %{fill_width: true, spacing: :space_sm, run_spacing: :space_sm},
-      children: [all | named]
-    }
-  end
-
-  defp chip(label, value, active?) do
-    {bg, fg} = if active?, do: {:primary, :on_primary}, else: {:surface, :on_surface}
-    tap = {self(), {:filter, value}}
-
-    ~MOB"""
-    <Button
-      text={label}
-      background={bg}
-      text_color={fg}
-      text_size={:sm}
-      padding={:space_sm}
-      corner_radius={:radius_pill}
-      fill_width={false}
       on_tap={tap}
     />
     """

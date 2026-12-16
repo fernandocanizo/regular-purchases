@@ -592,3 +592,57 @@ clause and tint a row that is standing still. A test pins that.
 **6 more tests**, covering rest, sliding, armed, sliding back below the
 threshold, release, and one row highlighted while its sibling is not. **269
 passing**, Credo clean, no warnings, hot-loaded onto the phone.
+
+**L26 — the place filter becomes one thing, shared by two screens (2026-12-16).**
+User request, verbatim: *"present same place filters on the items view, add an
+\"Sin clasificar\" class that shows all the ones that don't have a place
+defined. Main view and items view should share same filters"*.
+
+**One question was asked, because the readings differed in work:** whether
+"share same filters" meant the same *chips* or the same *selection*. Answer:
+**share the selection** — pick a place on Pending, open Items, and it is
+already filtered; change it there and Pending adopts it.
+
+**`nil` and `:none` are different questions.** `category_id: nil` already meant
+"do not filter", so "which things did I never give a place to?" could not reuse
+it. `Purchasing.items_query/1` gains a `:none` clause that becomes
+`is_nil(i.category_id)`. Because `outstanding/2` and `list_items/1` have shared
+that one private query since T6, both screens got the new case from a single
+three-line change.
+
+**`RegularPurchasesUi.PlaceFilter` is new, and is the point of the task.** The
+request was for the two screens to agree, and two copies of a chip row agree
+only until someone edits one. The module owns the chip set, its order, the
+labels, which selections are legal, how a selection survives a place being
+deleted (`keep/2`), and what it means to a query (`query_opts/1`). A screen
+chooses only where to put the row and what tag to wrap a value in. That is the
+guarantee expressed as code rather than as a promise.
+
+**Where the shared selection lives, and why not `Mob.State`.** `Mob.State` is
+the framework's own store for UI choices and would have been the obvious home,
+but two things argued against it. It is DETS-backed and survives app kills, so
+a filter chosen once would silently narrow the list on a later launch — a
+behaviour nobody asked for. And `Mob.ScreenCase` opens it as *one globally
+named store shared by concurrently running screen tests*
+(`screen_case.ex:56-66`), so screens writing a filter into it would leak
+between tests. Instead the selection travels the way `today` and `notify`
+already do: down through `push_screen/3` params, and back up through `notify`
+as `{:filter_changed, selection}`. That mechanism was already in place and
+already tested, and it scopes the sharing to exactly the two screens named.
+
+**The label is the user's own string.** "Sin clasificar" is rendered verbatim,
+as they quoted it, and sits among their Spanish place names (dietética,
+farmacia, limpieza, super) while the rest of the chrome is English. That is a
+mix; it stands because they wrote it, and it is listed with the other six
+interpretations still awaiting a yes or no.
+
+**13 new tests**, at both levels: `Purchasing` for the `:none` clause including
+the retired split and that `nil` ≠ `:none`, and both screens for the chip set,
+filtering, the selection arriving in push params, the report back, and a filter
+whose place is deleted falling back to everything. **284 passing**, Credo
+clean, no warnings.
+
+**Deploy note:** adding a module means the BEAM cannot hot-swap, so this push
+**restarted the app** rather than loading into it. Screens do not persist
+(`use Mob.Screen` defaults `vsn: 0`, so `persist` is false), so a restart
+returns to the root.

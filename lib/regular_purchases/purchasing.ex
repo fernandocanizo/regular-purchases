@@ -36,6 +36,7 @@ defmodule RegularPurchases.Purchasing do
   Options:
 
     * `:category_id` — only items in that category (S6).
+      `:none` selects only the items with no category at all.
   """
   @spec outstanding(Date.t(), keyword()) :: [line()]
   def outstanding(as_of, opts \\ []) do
@@ -223,6 +224,7 @@ defmodule RegularPurchases.Purchasing do
 
     * `:include_inactive` — include retired items (default `false`)
     * `:category_id` — only items in that category
+      `:none` selects only the items with no category at all.
   """
   @spec list_items(keyword()) :: [Item.t()]
   def list_items(opts \\ []), do: Repo.all(items_query(opts))
@@ -293,6 +295,9 @@ defmodule RegularPurchases.Purchasing do
 
     case Keyword.get(opts, :category_id) do
       nil -> query
+      # `nil` already means "no filter", so the question "which things did I
+      # never give a place to?" needs a value of its own.
+      :none -> from(i in query, where: is_nil(i.category_id))
       category_id -> from(i in query, where: i.category_id == ^category_id)
     end
   end

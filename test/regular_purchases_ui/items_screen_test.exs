@@ -21,6 +21,89 @@ defmodule RegularPurchasesUi.ItemsScreenTest do
     item
   end
 
+  defp category!(name) do
+    {:ok, category} = Purchasing.create_category(%{name: name})
+    category
+  end
+
+  defp names(view) do
+    view |> assigns() |> Map.get(:active) |> Enum.map(& &1.name)
+  end
+
+  describe "the place filter, shared with the Pending screen (S6)" do
+    setup do
+      farmacy = category!("Farmacy")
+      item!(%{name: "Omega3", category_id: farmacy.id})
+      item!(%{name: "Walnuts"})
+
+      %{farmacy: farmacy}
+    end
+
+    test "offers the same chips the main view does" do
+      labels =
+        ItemsScreen
+        |> mount_screen()
+        |> find(:wrap)
+        |> find_all(:button)
+        |> Enum.map(& &1.props[:text])
+
+      assert labels == ["All", "Farmacy", "Sin clasificar"]
+    end
+
+    test "picking a place narrows the list", %{farmacy: farmacy} do
+      view = render_info(mount_screen(ItemsScreen), {:tap, {:filter, farmacy.id}})
+
+      assert names(view) == ["Omega3"]
+    end
+
+    test "the unclassified chip shows the things with no place at all" do
+      view = render_info(mount_screen(ItemsScreen), {:tap, {:filter, :none}})
+
+      assert names(view) == ["Walnuts"]
+    end
+
+    test "it opens already filtered by whatever the screen below was showing", %{
+      farmacy: farmacy
+    } do
+      view = mount_screen(ItemsScreen, %{category_id: farmacy.id})
+
+      assert names(view) == ["Omega3"]
+    end
+
+    test "changing it here tells the screen below, so the two never disagree", %{
+      farmacy: farmacy
+    } do
+      ItemsScreen
+      |> mount_screen(%{notify: self()})
+      |> render_info({:tap, {:filter, farmacy.id}})
+
+      assert_received {:filter_changed, reported}
+      assert reported == farmacy.id
+    end
+
+    test "a retired item is filtered by place as well", %{farmacy: farmacy} do
+      retired = item!(%{name: "Vitamin C", category_id: farmacy.id})
+      {:ok, _} = Purchasing.retire_item(retired)
+
+      view = render_info(mount_screen(ItemsScreen), {:tap, {:filter, farmacy.id}})
+
+      assert names(view) == ["Omega3"]
+      assert Enum.map(assigns(view).retired, & &1.name) == ["Vitamin C"]
+    end
+
+    # The Places screen can delete a place while this one is filtered by it.
+    test "a filter whose place is gone falls back to showing everything", %{farmacy: farmacy} do
+      view = render_info(mount_screen(ItemsScreen), {:tap, {:filter, farmacy.id}})
+      assert names(view) == ["Omega3"]
+
+      {:ok, _} = Purchasing.delete_category(farmacy)
+      view = render_info(view, :purchasing_changed)
+
+      assert assigns(view).category_id == nil
+      assert names(view) == ["Omega3", "Walnuts"]
+    end
+  end
+
   describe "mount" do
     test "renders a tree the native layer can draw" do
       item!(%{})
