@@ -31,6 +31,25 @@ defmodule RegularPurchases.Purchasing.Schedule do
   "Settled" means *at least one* purchase exists for that period. Buying a
   second bottle in the same month is a real event worth recording, and it
   changes nothing here.
+
+  ## Editing the period of a `:fixed` item
+
+  Decided by the user on 2026-12-16: *"editing :fixed items re-derives from
+  anchor period"*. The track is always walked from `anchor_period` using the
+  item's *current* `period_months`, so changing the period rewrites history's
+  shape rather than continuing from the last payment.
+
+  The consequence is worth stating, because it surprises people: a quarterly
+  bill anchored in January and paid in January and April, switched to monthly
+  in June, immediately owes February, March, May and June. Those months were
+  never on the quarterly track, so no purchase settles them. That is the
+  honest answer — the bill was monthly all along and the app had it wrong —
+  but it does mean editing the period of a `:fixed` item can conjure arrears.
+  Moving `anchor_period` is the way to say "it only became monthly in June".
+
+  `:consumable` is the opposite by construction: once a purchase exists the
+  anchor is ignored and the next due month is derived from the last purchase,
+  which is S3's re-anchoring.
   """
 
   @typedoc "An item with the fields this module reads."

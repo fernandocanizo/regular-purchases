@@ -116,15 +116,6 @@ defmodule RegularPurchases.Purchasing do
     |> Repo.update()
   end
 
-  defp active_items_query(opts) do
-    query = from(i in Item, where: i.active == true, preload: [:category])
-
-    case Keyword.get(opts, :category_id) do
-      nil -> query
-      category_id -> from(i in query, where: i.category_id == ^category_id)
-    end
-  end
-
   # ── categories ─────────────────────────────────────────────────────────────
 
   @doc "Categories in chip order: by position, then by name (S6)."

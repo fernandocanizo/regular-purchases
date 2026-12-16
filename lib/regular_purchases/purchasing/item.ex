@@ -14,6 +14,11 @@ defmodule RegularPurchases.Purchasing.Item do
   `:fixed` item it defines the schedule track; for a `:consumable` it is the
   first due month before any purchase exists.
 
+  `anchor_period` is also the lever for correcting a `:fixed` item's schedule:
+  editing `period_months` re-derives the whole track from the anchor, so
+  moving the anchor is how you say "it only changed cycle in June". See
+  `RegularPurchases.Purchasing.Schedule` for the consequence.
+
   Retiring an item sets `active` to false rather than deleting it, so its
   purchase history survives.
   """

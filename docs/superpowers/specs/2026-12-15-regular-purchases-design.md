@@ -131,9 +131,15 @@ No database access, no clock reads, no Mob. It takes data and returns data, whic
 - an item whose period changes after purchases exist
 - an inactive item with history
 
-### Open sub-decision
+### Editing the period (decided 2026-12-16)
 
-For a `:fixed` item with `period_months > 1`, the track is derived from `anchor_period`. Whether editing `period_months` on an item with existing purchases re-derives the track from the anchor or from the last purchase is **not yet decided**. It affects one function and no schema.
+For a `:fixed` item the track is derived from `anchor_period`, and editing `period_months` **re-derives the whole track from the anchor**, not from the last purchase.
+
+> "editing :fixed items re-derives from anchor period"
+
+Consequence, stated because it surprises people: a quarterly bill anchored in January and paid in January and April, switched to monthly in June, immediately owes February, March, May and June — those months were never on the quarterly track, so nothing settles them. That is the honest reading (the bill was monthly all along), but it means editing a `:fixed` period can conjure arrears. Moving `anchor_period` is how you say "it only became monthly in June".
+
+`:consumable` is unaffected: once a purchase exists the anchor is ignored and the next due month comes from the last purchase.
 
 ## 5. Screens
 
