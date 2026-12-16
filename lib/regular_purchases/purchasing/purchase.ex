@@ -32,6 +32,10 @@ defmodule RegularPurchases.Purchasing.Purchase do
 
   @type t :: %__MODULE__{}
 
+  # inserted_at/updated_at follow the phone's clock, not UTC. See
+  # RegularPurchases.Clock for why every time in this app is local.
+  @timestamps_opts [autogenerate: {RegularPurchases.Clock, :local_now, []}]
+
   schema "purchases" do
     field(:period, :date)
     field(:purchased_on, :date)
