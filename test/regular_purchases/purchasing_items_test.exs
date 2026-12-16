@@ -41,7 +41,10 @@ defmodule RegularPurchases.PurchasingItemsTest do
   describe "list_items/1" do
     setup do
       farmacy = category!("Farmacy")
-      {:ok, omega} = Purchasing.create_item(valid_attrs(%{name: "Omega3", category_id: farmacy.id}))
+
+      {:ok, omega} =
+        Purchasing.create_item(valid_attrs(%{name: "Omega3", category_id: farmacy.id}))
+
       {:ok, walnuts} = Purchasing.create_item(valid_attrs(%{name: "Walnuts"}))
       {:ok, gas} = Purchasing.create_item(valid_attrs(%{name: "Gas", schedule_kind: :fixed}))
       {:ok, retired} = Purchasing.create_item(valid_attrs(%{name: "Aspirin"}))
@@ -64,7 +67,8 @@ defmodule RegularPurchases.PurchasingItemsTest do
     end
 
     test "preloads the category so the list can show it" do
-      assert [%{category: nil} | _] = Purchasing.list_items(category_id: nil) |> Enum.sort_by(& &1.name)
+      assert [%{category: nil} | _] =
+               Purchasing.list_items(category_id: nil) |> Enum.sort_by(& &1.name)
     end
   end
 

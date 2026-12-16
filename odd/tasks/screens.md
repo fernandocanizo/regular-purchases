@@ -71,7 +71,7 @@ Read from `deps/mob/` at the version in `mix.lock`, not from memory.
 
 - [x] T7 — close the `:fixed` re-derivation decision; delete dead `active_items_query/1`. Route: inline. Status: done, commit `0e1d05c`, 4 characterisation tests, suite 105.
 - [x] T8 — `RegularPurchasesUi.Money`: parse and format cents. S8. Route: inline. Status: done, RED 0/16 then GREEN 16/16, suite 121.
-- [ ] T9 — Pending screen, the new root. S4,S5,S6,S7. Route: inline.
+- [x] T9 — Pending screen, the new root. S4,S5,S6,S7. Route: inline. Status: done, RED 0/20 then GREEN 20/20, suite 139.
 - [ ] T10 — Items screen, with the period action sheet and category management. S1,S3,S6. Route: inline.
 - [ ] T11 — History screen, purchases by period with inline price editing. S4. Route: inline.
 - [ ] T12 — Missing prices screen. S4. Route: inline.
@@ -135,3 +135,59 @@ way, so flipping it cannot break the round trip — which is itself a test.
 2. The first `group_digits/1` reversed the graphemes, chunked, joined, reversed
    the string, then had to un-reverse each group again with a second pass.
    Reversing the *string* first and chunking that needs no fix-up.
+
+**L6 — T9, the Pending screen.** RED 0/20 then GREEN 20/20, suite 139.
+`mix credo --strict` now reports **no issues at all**, because the generated
+`home_screen.ex` that held the only two remaining findings is gone.
+
+**S7 is deliverable, and Spike 2's question is narrower than the spec thought.**
+`guides/event_audit.md` documents `on_swipe_right={{pid, tag}}` delivering
+`{:swipe_right, tag}`, and `renderer.ex:677` wires it, with the per-node Compose
+gesture handling in `MobBridge.kt`. The spec's "Mob's support for swipe actions
+on list rows has not been confirmed" is answered: the API exists. What is still
+open is only the conflict between a right-swipe and the enclosing `<Scroll>`,
+which `event_audit.md` itself marks as pending physical-device verification.
+
+**Every event tag carries the period.** S5 means one item can own several lines
+at once, so `{:settle, item_id}` would be ambiguous between `Gas — November` and
+`Gas — December`. The events guide also warns that an index tag settles whatever
+slid into that position when the list changes under the finger. Tags are
+therefore `{:settle, item_id, "2026-11-01"}`. Handler tags never cross to native
+— `renderer.ex:566` registers them and only a handle id is sent — so any Elixir
+term works, at the cost of losing the `accessibility_id` that atom tags get.
+
+**Decisions not in the spec, flagged:**
+
+1. **Untoggling does nothing.** A toggle returning to false is not an undo: the
+   purchase is already a row. Correcting a mistake belongs on History, as a
+   deliberate act rather than a stray finger.
+2. **The demo theme picker is gone** with `HomeScreen`. The saved choice is not:
+   `App.on_start/0` now restores it from `Mob.State` before the first frame, so
+   it survives whichever screen is root. Say the word and the control comes back
+   as a settings row.
+3. **UI copy is English**, per the artifact-language rule, including month names
+   from `Calendar.strftime/2`.
+4. **Nav buttons to the other three screens are not here**, because their
+   modules do not exist yet. Each later task adds its own, so every commit
+   leaves a working app.
+
+**L7 — two more of my own test expectations were wrong, the code right.**
+
+1. I asserted `"12,345"` was an unreadable price. Under the separator rule I had
+   just documented, a final separator with exactly three digits is a thousands
+   separator, so it is twelve thousand three hundred and forty-five — correctly
+   parsed to `1_234_500`. Changed to `"12,3456"`, which has four decimals and is
+   genuinely refused.
+2. I asserted a chip label appeared in `text(view)`. `Mob.ScreenCase.text/1`
+   collects `:text` nodes only (`screen_case.ex:457`), so a `<Button>`'s label is
+   never in it. The test now reads the labels off the tree with
+   `find_all(:button)`, which is a stronger assertion anyway: it pins the order
+   as well as the contents.
+
+**L8 — a prop the docs disagreed with.** `padding={{0, 0, 4, 0}}` was wrong:
+`guides/styling.md` maps `padding` to `Modifier.padding(all =)`, a single
+number or token, and per-edge padding is `padding_top/right/bottom/left`.
+`assert_renderable/1` did not catch it, because it checks node *types*, not
+props. `width` on a `<TextField>` was checked the other way and is fine —
+`MobBridge.kt:7770` reads it in the shared modifier builder, so it applies to
+any node, not just images.

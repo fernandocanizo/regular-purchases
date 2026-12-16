@@ -1,0 +1,263 @@
+defmodule RegularPurchasesUi.PendingScreen do
+  @moduledoc """
+  The home screen: everything still to buy or pay, and one tap to settle it.
+
+  ## What the Mob component set forced
+
+  There is no checkbox and no dropdown on Android — `deps/mob/priv/tags/android.txt`
+  lists the tags, and `guides/events.md` says plainly that Mob "does not
+  currently expose a core picker, menu, or segmented-control primitive". So the
+  tick is a `<Toggle>` and the filter chips are buttons in a `<Wrap>`.
+
+  ## Why every tag carries the period
+
+  S5 means one item can own several lines at once: a gas bill behind by two
+  months is `Gas — November` and `Gas — December`, side by side. An event tag
+  of just the item id would be ambiguous between them, and a tag of the row's
+  index would settle whatever slid into that position when the list changed
+  under the finger. So tags are `{:settle, item_id, "2026-11-01"}` — the period
+  as an ISO string rather than a `Date`, because a tag is matched by equality
+  and a flat string is the simplest thing that is stable across renders.
+
+  ## Dates
+
+  `today` arrives as a mount param so tests do not depend on the calendar, and
+  falls back to `RegularPurchases.Clock.today/0` on device. It is also what is
+  recorded as `purchased_on`: the line's period is the *obligation*, the day the
+  purchase happened is today, and conflating them would file December's shopping
+  under November.
+  """
+  use Mob.Screen
+
+  alias RegularPurchases.Clock
+  alias RegularPurchases.Purchasing
+  alias RegularPurchasesUi.Money
+
+  @impl Mob.Screen
+  def mount(params, _session, socket) do
+    socket =
+      socket
+      |> Mob.Socket.assign(
+        today: Map.get(params, :today) || Clock.today(),
+        category_id: nil,
+        prices: %{},
+        price_errors: MapSet.new()
+      )
+      |> load()
+
+    {:ok, socket}
+  end
+
+  @impl Mob.Screen
+  def render(assigns) do
+    ~MOB"""
+    <Scroll background={:background}>
+      <Column background={:background} padding={:space_md} fill_width={true}>
+        <Text text="Pending" text_size={:"2xl"} text_color={:on_surface} />
+        <Text text={month_label(@today)} text_size={:sm} text_color={:muted} padding_bottom={4} />
+        {badge(assigns)}
+        <Spacer size={16} />
+        {chips(assigns)}
+        <Spacer size={16} />
+        {lines(assigns)}
+      </Column>
+    </Scroll>
+    """
+  end
+
+  # ── events ─────────────────────────────────────────────────────────────────
+
+  @impl Mob.Screen
+  def handle_info({:tap, {:filter, :all}}, socket) do
+    {:noreply, socket |> Mob.Socket.assign(:category_id, nil) |> load()}
+  end
+
+  def handle_info({:tap, {:filter, name}}, socket) when is_binary(name) do
+    category = Enum.find(socket.assigns.categories, &(&1.name == name))
+    id = if category, do: category.id
+
+    {:noreply, socket |> Mob.Socket.assign(:category_id, id) |> load()}
+  end
+
+  # A toggle that goes back to false is not an undo: the purchase is already a
+  # row. Correcting a mistake is a deletion on the History screen, which is a
+  # deliberate act rather than a stray finger.
+  def handle_info({:change, {:settle, _item_id, _period}, false}, socket) do
+    {:noreply, socket}
+  end
+
+  def handle_info({:change, {:settle, item_id, period}, true}, socket) do
+    {:noreply, settle(socket, item_id, period)}
+  end
+
+  def handle_info({:swipe_right, {:settle, item_id, period}}, socket) do
+    {:noreply, settle(socket, item_id, period)}
+  end
+
+  def handle_info({:change, {:price, item_id, period}, text}, socket) do
+    key = {item_id, period}
+
+    socket =
+      socket
+      |> Mob.Socket.update(:prices, &Map.put(&1, key, text))
+      |> Mob.Socket.update(:price_errors, &MapSet.delete(&1, key))
+
+    {:noreply, socket}
+  end
+
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  # ── settling ───────────────────────────────────────────────────────────────
+
+  defp settle(socket, item_id, period) do
+    key = {item_id, period}
+    typed = Map.get(socket.assigns.prices, key, "")
+
+    with {:ok, amount_cents} <- Money.parse(typed),
+         %{} = line <- find_line(socket, item_id, period),
+         {:ok, _purchase} <-
+           Purchasing.settle(line, socket.assigns.today, amount_cents: amount_cents) do
+      socket
+      |> Mob.Socket.update(:prices, &Map.delete(&1, key))
+      |> load()
+    else
+      :error -> Mob.Socket.update(socket, :price_errors, &MapSet.put(&1, key))
+      # A line that is no longer outstanding (a double tap, a stale frame) and
+      # a changeset error both mean: change nothing, show what is true now.
+      _gone_or_invalid -> load(socket)
+    end
+  end
+
+  defp find_line(socket, item_id, period) do
+    Enum.find(socket.assigns.lines, fn line ->
+      line.item.id == item_id and Date.to_iso8601(line.period) == period
+    end)
+  end
+
+  defp load(socket) do
+    opts = if socket.assigns.category_id, do: [category_id: socket.assigns.category_id], else: []
+
+    Mob.Socket.assign(socket,
+      lines: Purchasing.outstanding(socket.assigns.today, opts),
+      categories: Purchasing.list_categories(),
+      missing_count: Purchasing.count_missing_prices()
+    )
+  end
+
+  # ── pieces of the tree ─────────────────────────────────────────────────────
+
+  defp badge(%{missing_count: 0}), do: %{type: :column, props: %{}, children: []}
+
+  defp badge(assigns) do
+    label =
+      case assigns.missing_count do
+        1 -> "1 price missing"
+        n -> "#{n} prices missing"
+      end
+
+    ~MOB(<Text text={label} text_size={:sm} text_color={:error} padding={4} />)
+  end
+
+  defp chips(%{categories: []}), do: %{type: :column, props: %{}, children: []}
+
+  defp chips(assigns) do
+    all = chip("All", :all, is_nil(assigns.category_id))
+
+    named =
+      Enum.map(assigns.categories, fn category ->
+        chip(category.name, category.name, category.id == assigns.category_id)
+      end)
+
+    %{
+      type: :wrap,
+      props: %{fill_width: true, spacing: :space_sm, run_spacing: :space_sm},
+      children: [all | named]
+    }
+  end
+
+  defp chip(label, value, active?) do
+    {bg, fg} = if active?, do: {:primary, :on_primary}, else: {:surface, :on_surface}
+    tap = {self(), {:filter, value}}
+
+    ~MOB"""
+    <Button
+      text={label}
+      background={bg}
+      text_color={fg}
+      text_size={:sm}
+      padding={:space_sm}
+      corner_radius={:radius_pill}
+      fill_width={false}
+      on_tap={tap}
+    />
+    """
+  end
+
+  defp lines(%{lines: []} = assigns) do
+    text = if assigns.categories == [], do: "Nothing pending.", else: "Nothing pending here."
+
+    ~MOB(<Text text={text} text_color={:muted} padding={:space_md} />)
+  end
+
+  defp lines(assigns) do
+    %{
+      type: :column,
+      props: %{fill_width: true},
+      children: Enum.map(assigns.lines, &row(&1, assigns))
+    }
+  end
+
+  defp row(line, assigns) do
+    period = Date.to_iso8601(line.period)
+    key = {line.item.id, period}
+    settle_tag = {self(), {:settle, line.item.id, period}}
+    price_tag = {self(), {:price, line.item.id, period}}
+    wrong? = MapSet.member?(assigns.price_errors, key)
+
+    ~MOB"""
+    <Column id={"line-" <> to_string(line.item.id) <> "-" <> period} fill_width={true}>
+      <Box fill_width={true} on_swipe_right={settle_tag} padding={:space_sm}>
+        <Row fill_width={true}>
+          <Column weight={1}>
+            <Text text={line.item.name} text_size={:base} text_color={:on_surface} max_lines={1} />
+            <Text text={subtitle(line)} text_size={:xs} text_color={:muted} />
+          </Column>
+          <TextField
+            value={Map.get(assigns.prices, key, "")}
+            placeholder="Price"
+            keyboard={:decimal}
+            text_align={:right}
+            border_color={if wrong?, do: :error, else: :border}
+            width={110}
+            on_change={price_tag}
+          />
+          <Spacer size={8} />
+          <Toggle value={false} on_change={settle_tag} />
+        </Row>
+      </Box>
+      <Text
+        :if={wrong?}
+        text="Check the price — cents are the smallest unit."
+        text_size={:xs}
+        text_color={:error}
+        padding_left={8}
+        padding_right={8}
+        padding_bottom={4}
+      />
+      <Divider />
+    </Column>
+    """
+  end
+
+  # The period is what is being settled, and S5 makes it the thing that
+  # distinguishes two lines of the same item, so it is never hidden. The place
+  # of purchase rides along because that is how the user thinks about the list.
+  defp subtitle(line) do
+    case line.item.category do
+      %{name: name} -> month_label(line.period) <> " · " <> name
+      _uncategorised -> month_label(line.period)
+    end
+  end
+
+  defp month_label(%Date{} = date), do: Calendar.strftime(date, "%B %Y")
+end

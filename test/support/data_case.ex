@@ -20,6 +20,23 @@ defmodule RegularPurchases.DataCase do
   end
 
   setup tags do
+    setup_sandbox(tags)
+  end
+
+  @doc """
+  Check out a sandboxed connection for this test and give it back afterwards.
+
+  Public because screen tests need it too, and they cannot `use` this template:
+  they already `use Mob.ScreenCase`, and ExUnit allows one case template per
+  module. They call this from their own `setup` block instead, so there is still
+  one definition of how a test gets a database.
+
+  `shared: true` for a non-async test puts the connection in the process
+  dictionary of every process, which is what lets a screen callback — or
+  anything `Mob.Socket.start_async/3` spawns — see the same transaction.
+  """
+  @spec setup_sandbox(map()) :: :ok
+  def setup_sandbox(tags) do
     pid = Sandbox.start_owner!(RegularPurchases.Repo, shared: not tags[:async])
     on_exit(fn -> Sandbox.stop_owner(pid) end)
     :ok

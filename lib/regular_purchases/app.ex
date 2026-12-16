@@ -5,7 +5,7 @@ defmodule RegularPurchases.App do
 
   @impl Mob.App
   def navigation(_platform) do
-    stack(:main, root: RegularPurchases.HomeScreen)
+    stack(:main, root: RegularPurchasesUi.PendingScreen)
   end
 
   @impl Mob.App
@@ -28,10 +28,22 @@ defmodule RegularPurchases.App do
       Ecto.Migrator.run(repo, migrations_dir(), :up, all: true)
     end)
 
-    Mob.Screen.start_root(RegularPurchases.HomeScreen)
+    restore_theme()
+    Mob.Screen.start_root(RegularPurchasesUi.PendingScreen)
     # Development distribution for `mix mob.connect`. No `:cookie`: the node
     # uses the private per-app cookie that `mix mob.deploy` hands to the app.
     Mob.Dist.ensure_started(node: :"regular_purchases_android@127.0.0.1")
+  end
+
+  # The light/dark choice the user made lives in Mob.State, which `use Mob.App`
+  # has already started by the time on_start/0 runs. It is restored here rather
+  # than in a screen's mount, so the choice survives whichever screen happens to
+  # be the root and is applied before the first frame is drawn.
+  defp restore_theme do
+    case Mob.State.get(:theme, :dark) do
+      :light -> Mob.Theme.set(Mob.Theme.Light)
+      _dark -> Mob.Theme.set(Mob.Theme.Dark)
+    end
   end
 
   # Returns the path to the migrations directory for the current environment.
