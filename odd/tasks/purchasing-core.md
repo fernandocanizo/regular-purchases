@@ -64,10 +64,10 @@ proceeds without it; the editing path waits for the user's answer.
 
 ## Tasks
 
-- [ ] T1 — R1 empirical proof: integer cents round-trip vs `:decimal` corruption on `exqlite`. S8. Route: inline. Status: pending.
-- [ ] T2 — `Purchasing.Schedule.next_due/2` and `outstanding/3`, pure, exhaustive tests. S1,S2,S3,S5. Route: inline. Status: pending.
-- [ ] T3 — Ecto schemas + migrations: `categories`, `items`, `purchases`. S1,S3,S8. Route: inline. Status: pending.
-- [ ] T4 — `Purchasing` context: queries and settle commands. S3,S5. Route: inline. Status: pending.
+- [x] T1 — R1 empirical proof: integer cents round-trip vs `:decimal` corruption on `exqlite`. S8. Route: inline. Status: done, commit `3b99c60`, 5 tests.
+- [x] T2 — `Purchasing.Schedule.next_due/2` and `outstanding/3`, pure, exhaustive tests. S1,S2,S3,S5. Route: inline. Status: done, commit `3b99c60`, RED 0/26 observed then GREEN 26/26.
+- [x] T3 — Ecto schemas + migrations: `categories`, `items`, `purchases`. S1,S3,S8. Route: inline. Status: done, commit `06286be`, RED (modules absent) then GREEN 53/53 suite.
+- [x] T4 — `Purchasing` context: queries and settle commands. S3,S5. Route: inline. Status: done, commit `946e2b1`, RED 0/18 then GREEN 18/18.
 
 ## Log
 
@@ -88,3 +88,77 @@ parallel launch. No Mapping trigger: the spec is the map.
 **L4 — device-free scope.** Everything here runs under `mix test` on the host.
 `exqlite` ships a bundled SQLite, so T1 and T3/T4 need no phone. On-device
 verification of this feature waits for the phone to come back.
+
+**L5 — T1 and T2 done (2026-12-16), commit `3b99c60`.** Suite 33 passed. RED was
+observed first for T2 (0/26, module absent) and for nothing in T1, which
+characterises SQLite rather than our code — stated in that test's moduledoc.
+
+Two of my own test expectations were wrong and the code was right, both found by
+running rather than by reading:
+
+1. A float-error demo built on `Decimal.compare/2` proved nothing, because
+   `Decimal.from_float/1` reconstructs the shortest round-tripping decimal and
+   that comparison is numeric, so it ignores scale. Replaced with the measured
+   divergence: `sum('0.10','0.20')` is `0.30000000000000004` and SQLite's own
+   `= 0.30` returns false. Worth recording that `8.70 + 0.10 + 1.10 + 2.20` does
+   land exactly on `12.1` — the corruption is data-dependent, which is worse
+   than consistent failure.
+2. "Only the most recent purchase sets the clock" asserted no outstanding line
+   for a consumable last bought in November with a one-month period, as of
+   December. December *is* due. The expectation was fixed to assert one
+   December line across three list orderings, which is what actually proves
+   order-independence.
+
+**L6 — R1 is now closed.** The spec marked it "verified by reading source and
+SQLite's datatype documentation, not by executing a test". It has now been
+executed: DECIMAL takes NUMERIC affinity, `'500.00'` returns as integer `500`
+with its scale gone, integer cents round-trip and sum exactly, and `NULL` stays
+distinguishable from `0`. The spec's mitigation holds as written.
+
+**L7 — assumption, not a requirement.** The spec names no ordering for
+outstanding lines. `outstanding/3` sorts by period then item id so arrears read
+oldest first and the pending screen does not reshuffle between renders. Flagged
+as an assumption for the user to overrule.
+
+**L8 — generated files left alone.** `mix format` wanted to reformat
+`lib/regular_purchases/app.ex`, `home_screen.ex` and `mix.exs`; those changes
+were reverted, since reformatting generated code creates noise against future
+regeneration. The two remaining `mix credo --strict` findings are long lines in
+the generated `home_screen.ex`, not in authored code.
+
+**L9 — T3 and T4 done (2026-12-16), commits `06286be` and `946e2b1`.** Full suite
+71 passed. `mix credo --strict` clean in authored files (it runs `ex_slop` as a
+plugin, so that linter is covered too); the only two findings left are long
+lines in the generated `home_screen.ex`, deliberately untouched.
+
+**L10 — foreign keys on SQLite cannot become changeset errors.** Found by
+running, not reading. The FK *is* enforced, but SQLite's "FOREIGN KEY constraint
+failed" carries no constraint name, `ecto_sqlite3` reports it as `nil`, and
+`assoc_constraint/2` therefore never matches — `Repo.insert` raises
+`Ecto.ConstraintError`. The `assoc_constraint` calls were removed rather than
+left as dead code implying otherwise, the limitation is documented in
+`Purchase`'s moduledoc, and two tests now assert the raise. A caller that wants
+a friendly message must check the row exists first. This is worth remembering
+before building the item form.
+
+**L11 — the clock is the caller's job, and this is a decision not in the spec.**
+No function in `Purchasing` reads the clock; `as_of` / `purchased_on` are always
+arguments. `Date.utc_today/0` is already the next day from about 21:00 in
+Argentina, which would file a purchase under the wrong month on exactly the
+evenings someone is most likely to be shopping. The spec says the due *logic*
+needs no timezone handling, which is true and unaffected — but deciding "which
+month is now" does, and that now sits with the screen. Flagged for the user.
+
+**L12 — test scratch lives outside the worktree.** `test_helper.exs` points
+`MOB_DATA_DIR` at a unique directory under the system temp dir and removes it at
+exit, because `Repo.init/2` otherwise falls back to `$HOME` and a test run would
+write `app.db` into the home directory. Migrations run on a normal pool before
+the sandbox pool is installed, since `Ecto.Migrator` cannot open its transaction
+through the sandbox.
+
+**L13 — not done, and why.** No screens (S4 UI, S6 chips, S7 gestures), no
+exports (S9), no item/category CRUD. Spike 2 (whether Mob exposes swipe actions
+on list rows, S7) needs the device and the user's attention; S7 is the only
+requirement at risk of not being deliverable. Nothing in this feature has run on
+the phone yet: `mix mob.deploy --native` and an on-device check of the new
+migration are the first things to do when the phone is back.
