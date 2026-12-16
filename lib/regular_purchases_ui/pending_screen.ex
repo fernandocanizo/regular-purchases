@@ -90,6 +90,7 @@ defmodule RegularPurchasesUi.PendingScreen do
           <Button
             text="Items"
             weight={1}
+            padding={:space_xs}
             background={:surface}
             text_color={:on_surface}
             on_tap={items}
@@ -98,6 +99,7 @@ defmodule RegularPurchasesUi.PendingScreen do
           <Button
             text="History"
             weight={1}
+            padding={:space_xs}
             background={:surface}
             text_color={:on_surface}
             on_tap={history}
@@ -106,6 +108,7 @@ defmodule RegularPurchasesUi.PendingScreen do
           <Button
             text="Places"
             weight={1}
+            padding={:space_xs}
             background={:surface}
             text_color={:on_surface}
             on_tap={places}

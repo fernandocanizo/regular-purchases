@@ -411,3 +411,53 @@ format others consume, no concurrency, nothing in the installer/release/CI path
 (`app.ex` changed which screen is root, which is app behaviour rather than
 delivery tooling), and every change is covered by tests. `Risk: none` for the
 branch.
+
+**L21 — the screens ran on the phone for the first time, and the device found a
+bug the whole host test suite could not.**
+
+Deployed to `2da19347` with `mix mob.deploy --native --device 2da19347`. The
+first attempt failed before Gradle even started: *"zig version mismatch: found
+0.17.1, but Mob requires 0.17.0"*. The pin lives in `.envrc` (`PATH_add
+~/.local/opt/zig-x86_64-linux-0.17.0`) and a non-interactive shell does not run
+the direnv hook, so every build command on this project has to be
+`direnv exec . mix …`. Mob's own error text recommends `mise`, which this
+machine does not use; the PATH pin is the standing answer.
+
+The build then succeeded, the APK was `UP-TO-DATE` (nothing native changed —
+the screens travel in the 361 BEAM files that are pushed separately), the
+migration `20261216000000 CreatePurchasingTables` ran on the device, and the
+three queries of `PendingScreen.load/1` appeared in `logcat`: categories, active
+items, and the count of purchases with a NULL `amount_cents`. No exception.
+
+**The bug.** A screenshot showed the nav row reading `Items`, `His…`, `Pla…`.
+The cause is in `deps/mob/guides/styling.md:299`: the `:button` component
+default is `padding: :space_md`, and `space_md` is 16. That padding is applied
+to the Button's *outer* modifier, on top of Material 3's own
+`ButtonDefaults.ContentPadding` of 24dp a side, which `MobButton` never
+overrides (`MobBridge.kt:5517`). The same function hardcodes `maxLines = 1,
+overflow = TextOverflow.Ellipsis` (`MobBridge.kt:5526`), so the label is cut
+rather than wrapped.
+
+The arithmetic on this phone (1220px at density 480, so 407dp wide): 375dp of
+content after the column padding, less 16dp for two spacers, is 119dp a button.
+Take 32dp of Mob padding and 48dp of Material padding and 39dp is left for the
+label. `Items` fits in it; `History` and `Places` do not. Fixed by overriding
+`padding={:space_xs}` on the three nav buttons, which returns 24dp. Verified on
+the device: all three labels now render in full.
+
+Every other multi-button row was checked and is safe: each already overrides to
+`:space_sm`, and the only other weighted pair (Save/Cancel on the item form)
+gets about 103dp for a 43dp label.
+
+**Why no test caught it, and what that means.** `assert_renderable/1` checks
+node *types*, not props (already recorded in L12), and `Mob.ScreenCase.text/1`
+gathers `:text` nodes only, so a Button label is invisible to it (L13). Nothing
+in a host test measures a glyph. This class of defect — a label that fits the
+tree but not the screen — is only ever found by looking at the device. The 250
+passing tests were all still green while the app read `His…`.
+
+**L22 — the hot-load loop is the fast way to work on screens.**
+`mix mob.deploy --device <id>` without `--native` pushes only BEAM files and
+reports `✓ (dist, no restart)`: the running app picks up the new code without
+restarting, and the screen re-renders. Roughly fifteen seconds against two
+minutes for a native build. Use `--native` only when Kotlin or the NIF changes.
