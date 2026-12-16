@@ -731,3 +731,43 @@ Delete. **292 passing**, Credo clean, no warnings.
 **Still unversioned in any released sense:** there is no CHANGELOG and no tag.
 Say the word and `0.1.0` can be tagged with release notes generated from the
 work-unit commits on this branch.
+
+**L29 — the versioning rule, written down (2026-12-16).** The user's words:
+*"start at version 1.0.0, app is already usable, and raise one minor version
+for every commit that implements a new feature, raise the patch version or
+every commit that fixes a bug but doesn't add or change functionality. If minor
+version ever reaches 99, then we increase the major version. Save that rule
+somewhere in our docs"*.
+
+Saved in **`AGENTS.md`**, under a new `## Versioning` heading next to
+`## Commits`, because Rule 0 makes that file the single home for rules and this
+one governs how commits are made. `mix.exs` moves from `0.1.0` to `1.0.0`.
+
+The rule as recorded: minor for a feature commit, patch for a bug fix that adds
+and changes nothing, major when the minor would pass 99, and **nothing at all**
+for docs, tests, refactors or chores — the bump rides in the same commit as the
+change it describes. Patch resets on a minor bump; both reset on a major.
+
+Two notes were added that the request did not spell out, because a later reader
+would otherwise get them wrong:
+
+* **This is not SemVer and must not be "corrected" into it.** SemVer spends the
+  major number on breaking changes to a published API. This app has no API and
+  no consumer but its one user, so that signal would never fire and the major
+  would sit at 1 forever. Here it is an odometer that rolls when the minor runs
+  out of room. Breaking changes belong in the commit message, where someone
+  will actually look.
+* **A commit that both fixes a bug and adds a feature takes the minor bump** —
+  and is usually two commits wearing one hat.
+
+`versionCode` is explicitly excluded in the same section, with the reason, so
+nobody later tries to tie it to the semantic version and breaks
+`mix mob.republish --android`.
+
+**No test change was needed, and that is the point of the test written in L28.**
+`about_screen_test.exs` parses the version straight out of `mix.exs` and
+asserts the rendered string matches, so it followed `0.1.0 → 1.0.0` on its own.
+A test that had hardcoded `"0.1.0"` would have failed here and taught nothing.
+
+Verified on the device after a native build: `adb shell dumpsys package` now
+reports `versionName=1.0.0`. **292 passing**, Credo clean.

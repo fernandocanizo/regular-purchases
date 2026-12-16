@@ -83,3 +83,26 @@ Test-first for behaviour changes: observe a failing test, implement, keep it gre
 ## Commits
 
 Conventional Commits. **Never add `Co-Authored-By` or any AI attribution.** Commit only when asked, except work-unit commits during authorized implementation on a feature branch. Push, pull requests and merges are the user's decision.
+
+## Versioning
+
+The version lives in **`mix.exs`** and nowhere else. `android/app/build.gradle` reads `versionName` out of it at configure time, and `RegularPurchases.Version.current/0` reads it back at runtime through `Application.spec/2`, so the About screen always shows the version of the code actually running.
+
+Started at **1.0.0** on 2026-12-16, the app already being in daily use.
+
+**Bump it in the same commit as the change it describes:**
+
+| the commit | bump |
+|---|---|
+| implements a new feature | **minor** — `1.4.2` → `1.5.0` |
+| fixes a bug, adding and changing no functionality | **patch** — `1.4.2` → `1.4.3` |
+| minor would pass 99 | **major** — `1.99.7` → `2.0.0` |
+| anything else: docs, tests, refactors, formatting, chores | **nothing** |
+
+Patch resets to 0 on a minor bump; minor and patch both reset to 0 on a major bump.
+
+**This is deliberately not SemVer, and must not be "corrected" into it.** SemVer spends the major number on breaking changes to a published API. This app has no API and no consumers but its one user, so that signal would never fire and the major number would stay 1 forever. Here it is an odometer: it rolls when the minor runs out of room. Record a breaking change in the commit message, which is where someone will actually look for it.
+
+A commit that both fixes a bug and adds a feature is a feature commit — it takes the minor bump, and it is usually two commits wearing one hat.
+
+`versionCode` in `build.gradle` is **not** part of this. Leave it as a literal integer: `mix mob.republish --android` rewrites that line with the regex `\bversionCode\s+(\d+)` and raises on anything else. It counts uploads to Google Play, which is a different thing from a release of this app.

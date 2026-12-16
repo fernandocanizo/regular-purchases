@@ -4,7 +4,7 @@ defmodule RegularPurchases.MixProject do
   def project do
     [
       app: :regular_purchases,
-      version: "0.1.0",
+      version: "1.0.0",
       elixir: "~> 1.18",
       start_permanent: false,
       deps: deps(),
