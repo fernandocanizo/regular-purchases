@@ -26,6 +26,15 @@ defmodule RegularPurchasesUi.ItemsScreenTest do
     category
   end
 
+  # The row's Column carries the item's id, which keeps this away from the
+  # chips, the nav buttons and the other rows.
+  defp row_buttons(view, item) do
+    view
+    |> find(:column, id: "item-" <> to_string(item.id))
+    |> find_all(:button)
+    |> Enum.map(& &1.props[:text])
+  end
+
   defp names(view) do
     view |> assigns() |> Map.get(:active) |> Enum.map(& &1.name)
   end
@@ -163,6 +172,44 @@ defmodule RegularPurchasesUi.ItemsScreenTest do
       labels = ItemsScreen |> mount_screen() |> find_all(:button) |> Enum.map(& &1.props[:text])
 
       assert "Back" in labels
+    end
+  end
+
+  describe "which buttons a row offers" do
+    test "an active item offers both retiring and deleting" do
+      item = item!(%{})
+
+      assert row_buttons(mount_screen(ItemsScreen), item) == ["Retire", "Delete"]
+    end
+
+    # Retiring is itself the soft delete. On something already retired, Delete
+    # is a button that can only fail once anything has been bought against it,
+    # which is the usual reason a thing was retired in the first place.
+    test "a retired item offers only restoring" do
+      item = item!(%{})
+      {:ok, _} = Purchasing.retire_item(item)
+
+      assert row_buttons(mount_screen(ItemsScreen), item) == ["Restore"]
+    end
+
+    test "retiring an item takes its Delete button away" do
+      item = item!(%{})
+      view = mount_screen(ItemsScreen)
+      assert "Delete" in row_buttons(view, item)
+
+      view = render_info(view, {:tap, {:retire, item.id}})
+
+      refute "Delete" in row_buttons(view, item)
+    end
+
+    # The way out for a retired typo, so nothing is actually unreachable.
+    test "restoring it brings the Delete button back" do
+      item = item!(%{})
+      {:ok, _} = Purchasing.retire_item(item)
+
+      view = render_info(mount_screen(ItemsScreen), {:tap, {:restore, item.id}})
+
+      assert row_buttons(view, item) == ["Retire", "Delete"]
     end
   end
 

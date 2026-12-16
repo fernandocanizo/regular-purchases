@@ -646,3 +646,31 @@ clean, no warnings.
 **restarted the app** rather than loading into it. Screens do not persist
 (`use Mob.Screen` defaults `vsn: 0`, so `persist` is false), so a restart
 returns to the root.
+
+**L27 — Delete is offered on active items only (2026-12-16).**
+User request, verbatim: *"let's remove the delete button for the items that
+have soft delete (\"retire\")"*. Read as: an item that has already been
+retired no longer offers Delete. Active rows are unchanged.
+
+The reasoning the request is built on: retiring **is** the soft delete, so on
+something already retired a Delete button is one of two bad things. Usually it
+is a button that can only fail — `delete_item/1` refuses the moment anything
+has been bought against the item, and having bought something is the usual
+reason a thing gets retired at all. Otherwise it is a destructive escape hatch
+sitting beside an item the user has already put away.
+
+Nothing becomes unreachable. A retired typo — an item with no purchases — is
+still removable: restore it, then delete. A test pins that route, so the
+escape hatch cannot be closed by accident later.
+
+**Row buttons are now:** active → `Retire`, `Delete`; retired → `Restore`.
+
+The `{:tap, {:delete, id}}` handler is untouched and still correct; only the
+row stops offering the tap. The `:if` guard is on the `<Spacer>` as well as the
+`<Button>`, or a retired row would carry a dangling 8dp gap after Restore.
+
+**4 tests**, and they were worth writing: the suite passed unchanged after the
+behaviour change, which means nothing had ever pinned which buttons a row
+offers in either state. Now active, retired, the transition each way, and the
+restore-then-delete route are all held. **288 passing**, Credo clean, no
+warnings, hot-loaded onto the phone.

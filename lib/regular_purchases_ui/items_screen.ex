@@ -212,6 +212,12 @@ defmodule RegularPurchasesUi.ItemsScreen do
     }
   end
 
+  # Delete is offered on active items only. Retiring *is* the soft delete, so on
+  # something already retired a Delete button is either a button that can only
+  # fail — `delete_item/1` refuses the moment anything has been bought, which is
+  # the usual reason a thing gets retired — or a destructive escape hatch sitting
+  # next to an item the user has already put away. A retired typo can still be
+  # removed: restore it, then delete.
   defp row(item, state) do
     open = {self(), {:open, item.id}}
     delete = {self(), {:delete, item.id}}
@@ -234,8 +240,9 @@ defmodule RegularPurchasesUi.ItemsScreen do
           text_color={:on_surface}
           on_tap={toggle}
         />
-        <Spacer size={8} />
+        <Spacer :if={state == :active} size={8} />
         <Button
+          :if={state == :active}
           text="Delete"
           fill_width={false}
           padding={:space_sm}
