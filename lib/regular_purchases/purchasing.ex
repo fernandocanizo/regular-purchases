@@ -19,6 +19,7 @@ defmodule RegularPurchases.Purchasing do
 
   import Ecto.Query, only: [from: 2]
 
+  alias RegularPurchases.Purchasing.Category
   alias RegularPurchases.Purchasing.Item
   alias RegularPurchases.Purchasing.Purchase
   alias RegularPurchases.Purchasing.Schedule
@@ -38,7 +39,7 @@ defmodule RegularPurchases.Purchasing do
   """
   @spec outstanding(Date.t(), keyword()) :: [line()]
   def outstanding(as_of, opts \\ []) do
-    items = Repo.all(active_items_query(opts))
+    items = Repo.all(items_query(opts))
 
     Schedule.outstanding(items, purchases_of(items), as_of)
   end
@@ -117,6 +118,129 @@ defmodule RegularPurchases.Purchasing do
 
   defp active_items_query(opts) do
     query = from(i in Item, where: i.active == true, preload: [:category])
+
+    case Keyword.get(opts, :category_id) do
+      nil -> query
+      category_id -> from(i in query, where: i.category_id == ^category_id)
+    end
+  end
+
+  # ── categories ─────────────────────────────────────────────────────────────
+
+  @doc "Categories in chip order: by position, then by name (S6)."
+  @spec list_categories() :: [Category.t()]
+  def list_categories do
+    Repo.all(from(c in Category, order_by: [asc: c.position, asc: c.name]))
+  end
+
+  @doc "The category with this id, raising if there is none."
+  @spec get_category!(term()) :: Category.t()
+  def get_category!(id), do: Repo.get!(Category, id)
+
+  @doc "Add a place where things are bought."
+  @spec create_category(map()) :: {:ok, Category.t()} | {:error, Ecto.Changeset.t()}
+  def create_category(attrs) do
+    %Category{} |> Category.changeset(attrs) |> Repo.insert()
+  end
+
+  @doc "Rename or reposition a category."
+  @spec update_category(Category.t(), map()) ::
+          {:ok, Category.t()} | {:error, Ecto.Changeset.t()}
+  def update_category(%Category{} = category, attrs) do
+    category |> Category.changeset(attrs) |> Repo.update()
+  end
+
+  @doc """
+  Remove a category.
+
+  Its items survive, uncategorised: the foreign key is `ON DELETE SET NULL`, so
+  dropping a filter chip never takes the things you buy with it.
+  """
+  @spec delete_category(Category.t()) :: {:ok, Category.t()} | {:error, Ecto.Changeset.t()}
+  def delete_category(%Category{} = category), do: Repo.delete(category)
+
+  @doc "A changeset for a category form."
+  @spec change_category(Category.t(), map()) :: Ecto.Changeset.t()
+  def change_category(%Category{} = category, attrs \\ %{}) do
+    Category.changeset(category, attrs)
+  end
+
+  # ── items ──────────────────────────────────────────────────────────────────
+
+  @doc """
+  Items by name, with their category preloaded.
+
+  Options:
+
+    * `:include_inactive` — include retired items (default `false`)
+    * `:category_id` — only items in that category
+  """
+  @spec list_items(keyword()) :: [Item.t()]
+  def list_items(opts \\ []), do: Repo.all(items_query(opts))
+
+  @doc "The item with this id, or `nil`."
+  @spec get_item(term()) :: Item.t() | nil
+  def get_item(id), do: Repo.one(from(i in Item, where: i.id == ^id, preload: [:category]))
+
+  @doc "The item with this id, raising if there is none."
+  @spec get_item!(term()) :: Item.t()
+  def get_item!(id), do: Repo.one!(from(i in Item, where: i.id == ^id, preload: [:category]))
+
+  @doc """
+  Add something bought again and again.
+
+  `:period_months` defaults to 1 and need not be given (S1). `:anchor_period`
+  is required: it is the schedule track for a `:fixed` item and the first due
+  month for a `:consumable`, and only the caller knows the device's current
+  month — see `RegularPurchases.Clock`.
+  """
+  @spec create_item(map()) :: {:ok, Item.t()} | {:error, Ecto.Changeset.t()}
+  def create_item(attrs), do: %Item{} |> Item.changeset(attrs) |> Repo.insert()
+
+  @doc "Edit an item's name, category, period, kind or anchor."
+  @spec update_item(Item.t(), map()) :: {:ok, Item.t()} | {:error, Ecto.Changeset.t()}
+  def update_item(%Item{} = item, attrs), do: item |> Item.changeset(attrs) |> Repo.update()
+
+  @doc """
+  Retire an item: it stops appearing in lists and owing periods, and keeps
+  every purchase ever recorded against it (S3).
+  """
+  @spec retire_item(Item.t()) :: {:ok, Item.t()} | {:error, Ecto.Changeset.t()}
+  def retire_item(%Item{} = item), do: update_item(item, %{active: false})
+
+  @doc "Bring a retired item back."
+  @spec restore_item(Item.t()) :: {:ok, Item.t()} | {:error, Ecto.Changeset.t()}
+  def restore_item(%Item{} = item), do: update_item(item, %{active: true})
+
+  @doc """
+  Delete an item outright, for fixing a mistyped entry.
+
+  Refuses with `{:error, :has_purchases}` once anything has been bought against
+  it. The foreign key cascades, so deleting such an item would silently destroy
+  its purchase history; retiring it is the operation that was wanted.
+  """
+  @spec delete_item(Item.t()) :: {:ok, Item.t()} | {:error, :has_purchases | Ecto.Changeset.t()}
+  def delete_item(%Item{} = item) do
+    if Repo.exists?(from(p in Purchase, where: p.item_id == ^item.id)) do
+      {:error, :has_purchases}
+    else
+      Repo.delete(item)
+    end
+  end
+
+  @doc "A changeset for an item form."
+  @spec change_item(Item.t(), map()) :: Ecto.Changeset.t()
+  def change_item(%Item{} = item, attrs \\ %{}), do: Item.changeset(item, attrs)
+
+  # ── shared ─────────────────────────────────────────────────────────────────
+
+  defp items_query(opts) do
+    query = from(i in Item, order_by: [asc: i.name], preload: [:category])
+
+    query =
+      if Keyword.get(opts, :include_inactive, false),
+        do: query,
+        else: from(i in query, where: i.active == true)
 
     case Keyword.get(opts, :category_id) do
       nil -> query
