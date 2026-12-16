@@ -45,8 +45,20 @@ defmodule RegularPurchasesUi.PendingScreenTest do
 
   # `text/1` gathers `:text` nodes only, so a Button's label is not in it. The
   # chips live in the one `:wrap`, which keeps this away from the nav buttons.
+  # With no categories there are no chips and no `:wrap` at all, so `find/2`
+  # returns nil and `find_all/2` would raise on it.
   defp chip_labels(view) do
-    view |> find(:wrap) |> find_all(:button) |> Enum.map(& &1.props[:text])
+    case find(view, :wrap) do
+      nil -> []
+      wrap -> wrap |> find_all(:button) |> Enum.map(& &1.props[:text])
+    end
+  end
+
+  # Every button that is not a filter chip: the badge and the nav row.
+  defp nav_labels(view) do
+    chips = chip_labels(view)
+
+    view |> find_all(:button) |> Enum.map(& &1.props[:text]) |> Enum.reject(&(&1 in chips))
   end
 
   describe "mount" do
@@ -199,7 +211,9 @@ defmodule RegularPurchasesUi.PendingScreenTest do
       view = mount_pending()
 
       assert assigns(view).missing_count == 1
-      assert text(view) =~ "1 price missing"
+      # The badge is a Button, so it is read off the tree rather than out of
+      # `text/1`, which gathers `:text` nodes only.
+      assert "1 price missing" in nav_labels(view)
     end
 
     test "is absent when every purchase has a price" do
@@ -210,11 +224,26 @@ defmodule RegularPurchasesUi.PendingScreenTest do
           amount_cents: 1000
         )
 
-      refute text(mount_pending()) =~ "missing"
+      refute Enum.any?(nav_labels(mount_pending()), &(&1 =~ "missing"))
+    end
+
+    test "is the way in to the missing prices screen" do
+      item = item!(%{})
+      {:ok, _} = Purchasing.settle(%{item: item, period: ~D[2026-11-01]}, ~D[2026-11-10])
+
+      view = render_info(mount_pending(), {:tap, :open_missing_prices})
+
+      assert navigated_to(view) == RegularPurchasesUi.MissingPricesScreen
     end
   end
 
   describe "navigation" do
+    test "opens the history screen" do
+      view = render_info(mount_pending(), {:tap, :open_history})
+
+      assert navigated_to(view) == RegularPurchasesUi.HistoryScreen
+    end
+
     test "opens the items screen" do
       view = render_info(mount_pending(), {:tap, :open_items})
 

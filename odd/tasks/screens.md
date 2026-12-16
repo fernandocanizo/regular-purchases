@@ -74,8 +74,8 @@ Read from `deps/mob/` at the version in `mix.lock`, not from memory.
 - [x] T9 — Pending screen, the new root. S4,S5,S6,S7. Route: inline. Status: done, RED 0/20 then GREEN 20/20, suite 139.
 - [x] T10 — Places screen: the categories S6 filters by. S6. Route: inline. Status: done, RED 0/16 then GREEN 16/16, suite 157.
 - [x] T11 — Items screen and the item form, with the period and kind pickers. S1,S3,S6. Route: inline. Status: done, RED 0/37 then GREEN, suite 197.
-- [ ] T12 — History screen, purchases by period with inline price editing. S4. Route: inline.
-- [ ] T13 — Missing prices screen. S4. Route: inline.
+- [x] T12 — History screen, purchases by period with inline price editing. S4. Route: inline. Status: done, RED 0/12 context then 0/19 screen, GREEN both.
+- [x] T13 — Missing prices screen. S4. Route: inline. Status: done, RED 0/11 then GREEN 11/11, suite 241.
 
 ## Log
 
@@ -267,3 +267,67 @@ rather than just refusing.
 `<Button>` with five props gets collapsed onto one line if it fits in 98
 columns, so a scripted edit that matches the pre-format text fails after the
 file has been formatted once. Match the formatted text, or format last.
+
+**L14 — T12, History, and the three context functions it needed.** RED 0/12 for
+`history/1`, `delete_purchase/1` and `period_total/1`, then 0/19 for the screen;
+GREEN both, suite 241, Credo clean, no compiler warnings.
+
+**Grouped by period, not by the day it was paid.** S5 attributes spend to the
+period it covers, so November's gas bill paid on 5 December appears under
+**November**, with "5 December" on the row as the day it happened. Grouping by
+`purchased_on` would quietly move arrears into the month they were cleared and
+make every late payment look like a spike. Pinned by a test that settles
+November in December and asserts the group is November.
+
+**`period_total/1` returns 0, not `nil`.** `Repo.aggregate(:sum, :amount_cents)`
+returns `nil` when every row in the period is `NULL`, which reads as "no data"
+where the honest answer is "nothing counted yet". Unpriced purchases contribute
+nothing rather than making the whole month unknown.
+
+**Paging, and why it is not optional.** `<LazyList>` builds only the visible
+rows, but Mob has no LiveView-style `stream`: the list lives in assigns, so its
+length is the app's memory. Rows arrive a page at a time. On Android
+`on_end_reached` fires every time the last row comes back into view
+(`guides/components.md`: "On Android there is no latch"), so the handler is
+idempotent and stops when the database runs out — there is a test for firing it
+twice past the end. Also: `history/1` orders by `period DESC, id DESC`, because
+`period DESC` alone leaves ties for SQLite to break however it likes, which can
+repeat or skip a row between pages.
+
+**A price commits on keyboard return, not on every keystroke.** Writing on
+change would store `1` on the way to `12,50`.
+
+**L15 — T13, Missing prices.** RED 0/11 then GREEN 11/11.
+
+**An empty submission is not an error.** Leaving the field blank is the state
+the purchase is already in, so there is nothing to object to — the user looked
+and moved on. **Zero is a price**, and a different thing: `Money.parse/1` reads
+`0` as 0 cents and only an empty field as `nil`, which is what keeps "free"
+apart from "not filled in yet" and is why `amount_cents` is nullable rather than
+defaulting to zero.
+
+**The badge is now the way in.** `Mob.Alert` was not involved; the Pending
+screen's "N prices missing" became a pill button that pushes this screen, so S4's
+"make missing prices visible, not merely editable" has a route rather than a
+label. All four navigation targets now exist, so Pending carries Items, History
+and Places, and the three near-identical `push_screen` calls were folded onto
+one `push/2` that always hands down both `notify` and `today`.
+
+**L16 — the fourth and fifth time I asserted a Button label was in `text/1`.**
+Once for the chips, once for the chosen period, and again here when the badge
+stopped being a `<Text>`. `Mob.ScreenCase.text/1` gathers `:text` nodes only
+(`screen_case.ex:457`). Worth writing down as a rule rather than relearning:
+**any assertion about a label the user taps has to read the tree.** The helper
+also had to cope with `find(view, :wrap)` returning `nil` when there are no
+categories, since `find_all/2` raises on `nil`.
+
+## Still not done
+
+* **Exports (S9)** — CSV and `VACUUM INTO` + `PRAGMA integrity_check`. Not
+  started; out of scope for this feature document.
+* **On device: nothing here has run on the phone.** Every screen is tested in
+  the BEAM only. Three things in particular cannot be settled on a laptop:
+  the right-swipe versus the enclosing `<Scroll>` (`guides/event_audit.md` marks
+  gesture/scroll conflict as pending physical-device verification), whether the
+  decimal keyboard offers the comma these parsers accept, and whether
+  `Clock.local_now/0` follows the phone's timezone.

@@ -50,6 +50,7 @@ defmodule RegularPurchasesUi.PendingScreen do
 
   @impl Mob.Screen
   def render(assigns) do
+    history = {self(), :open_history}
     items = {self(), :open_items}
     places = {self(), :open_places}
 
@@ -71,6 +72,14 @@ defmodule RegularPurchasesUi.PendingScreen do
             background={:surface}
             text_color={:on_surface}
             on_tap={items}
+          />
+          <Spacer size={8} />
+          <Button
+            text="History"
+            weight={1}
+            background={:surface}
+            text_color={:on_surface}
+            on_tap={history}
           />
           <Spacer size={8} />
           <Button
@@ -115,14 +124,20 @@ defmodule RegularPurchasesUi.PendingScreen do
     {:noreply, settle(socket, item_id, period)}
   end
 
-  def handle_info({:tap, :open_items}, socket) do
-    params = %{notify: self(), today: socket.assigns.today}
+  def handle_info({:tap, :open_history}, socket) do
+    {:noreply, push(socket, RegularPurchasesUi.HistoryScreen)}
+  end
 
-    {:noreply, Mob.Socket.push_screen(socket, RegularPurchasesUi.ItemsScreen, params)}
+  def handle_info({:tap, :open_missing_prices}, socket) do
+    {:noreply, push(socket, RegularPurchasesUi.MissingPricesScreen)}
+  end
+
+  def handle_info({:tap, :open_items}, socket) do
+    {:noreply, push(socket, RegularPurchasesUi.ItemsScreen)}
   end
 
   def handle_info({:tap, :open_places}, socket) do
-    {:noreply, Mob.Socket.push_screen(socket, RegularPurchasesUi.PlacesScreen, %{notify: self()})}
+    {:noreply, push(socket, RegularPurchasesUi.PlacesScreen)}
   end
 
   # A screen above changed something and popped. Nothing re-mounts this screen
@@ -166,6 +181,13 @@ defmodule RegularPurchasesUi.PendingScreen do
     end
   end
 
+  # Every screen above this one is handed the same two things: a way to report a
+  # change back (nothing re-mounts on pop) and the date this screen is working
+  # from, so a test that fixes `today` fixes it for the whole stack.
+  defp push(socket, screen) do
+    Mob.Socket.push_screen(socket, screen, %{notify: self(), today: socket.assigns.today})
+  end
+
   defp find_line(socket, item_id, period) do
     Enum.find(socket.assigns.lines, fn line ->
       line.item.id == item_id and Date.to_iso8601(line.period) == period
@@ -193,7 +215,20 @@ defmodule RegularPurchasesUi.PendingScreen do
         n -> "#{n} prices missing"
       end
 
-    ~MOB(<Text text={label} text_size={:sm} text_color={:error} padding={4} />)
+    tap = {self(), :open_missing_prices}
+
+    ~MOB"""
+    <Button
+      text={label}
+      background={:surface}
+      text_color={:error}
+      text_size={:sm}
+      padding={:space_sm}
+      fill_width={false}
+      corner_radius={:radius_pill}
+      on_tap={tap}
+    />
+    """
   end
 
   defp chips(%{categories: []}), do: %{type: :column, props: %{}, children: []}

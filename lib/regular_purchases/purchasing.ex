@@ -103,6 +103,64 @@ defmodule RegularPurchases.Purchasing do
   end
 
   @doc """
+  Purchases newest period first, for the history screen.
+
+  Retired items' purchases are included: retiring an item preserves its history
+  (S3), so hiding it here would defeat the point of the `active` flag.
+
+  Options `:limit` and `:offset` page the list. The screen pages rather than
+  loading everything because `<LazyList>` builds only the visible rows and Mob
+  has no LiveView-style `stream` — the list lives in assigns, so its length is
+  the app's memory.
+
+  Two purchases in the same period come back newest id first, so paging is
+  stable: `ORDER BY period DESC` alone leaves ties for SQLite to break however
+  it likes, which can repeat or skip a row between pages.
+  """
+  @spec history(keyword()) :: [Purchase.t()]
+  def history(opts \\ []) do
+    query =
+      from(p in Purchase,
+        order_by: [desc: p.period, desc: p.id],
+        preload: [item: :category]
+      )
+
+    query = if limit = Keyword.get(opts, :limit), do: from(p in query, limit: ^limit), else: query
+
+    query =
+      if offset = Keyword.get(opts, :offset), do: from(p in query, offset: ^offset), else: query
+
+    Repo.all(query)
+  end
+
+  @doc """
+  Remove a purchase, which is how a mistaken tick is undone.
+
+  The period it settled becomes outstanding again, and the item is untouched.
+  This is deliberately not on the Pending screen: a toggle returning to false
+  is a stray finger, while deleting a row from the history is a decision.
+  """
+  @spec delete_purchase(Purchase.t()) :: {:ok, Purchase.t()} | {:error, Ecto.Changeset.t()}
+  def delete_purchase(%Purchase{} = purchase), do: Repo.delete(purchase)
+
+  @doc """
+  What one period cost, in cents.
+
+  Purchases with no price contribute nothing rather than making the total
+  unknown: a partially priced month is still worth seeing. `Repo.aggregate`
+  returns `nil` when every row is `NULL`, which would read as "no data" where
+  the honest answer is zero so far.
+  """
+  @spec period_total(Date.t()) :: non_neg_integer()
+  def period_total(%Date{} = period) do
+    month = Date.beginning_of_month(period)
+
+    from(p in Purchase, where: p.period == ^month)
+    |> Repo.aggregate(:sum, :amount_cents)
+    |> Kernel.||(0)
+  end
+
+  @doc """
   Set, correct or clear a purchase's price.
 
   `nil` puts it back among the missing prices, which is the honest way to undo
