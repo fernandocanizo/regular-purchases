@@ -12,12 +12,21 @@ defmodule RegularPurchases.Clock do
   application reads the clock, so the scheduling rule and the context stay
   testable with fixed dates.
 
-  ## On device
+  ## On device — verified 2026-12-16
 
-  `:calendar.local_time/0` resolves through the OS timezone database. Android
-  sets the process timezone from the system setting, so this follows the
-  phone — **unverified on device**, and worth confirming on the first deploy
-  that writes a row.
+  `:calendar.local_time/0` resolves through the OS timezone database, and on
+  the phone it does follow the system setting. Measured over Erlang
+  distribution against the app running on the device (Xiaomi 24069PC21G,
+  Android 15, `persist.sys.timezone` = `America/Argentina/Buenos_Aires`):
+
+      local_time     {{2026, 12, 16}, {9, 4, 43}}
+      universal_time {{2026, 12, 16}, {12, 4, 43}}
+      os:getenv("TZ")  false
+
+  Three hours apart, which is the zone's offset, and `TZ` is unset — so the
+  BEAM is reading the OS timezone database rather than an environment variable
+  that a deploy might or might not set. That is what makes this function safe to
+  build on.
   """
 
   @doc "Today, by the device's local clock."

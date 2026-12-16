@@ -325,9 +325,29 @@ categories, since `find_all/2` raises on `nil`.
 
 * **Exports (S9)** — CSV and `VACUUM INTO` + `PRAGMA integrity_check`. Not
   started; out of scope for this feature document.
-* **On device: nothing here has run on the phone.** Every screen is tested in
-  the BEAM only. Three things in particular cannot be settled on a laptop:
-  the right-swipe versus the enclosing `<Scroll>` (`guides/event_audit.md` marks
-  gesture/scroll conflict as pending physical-device verification), whether the
-  decimal keyboard offers the comma these parsers accept, and whether
-  `Clock.local_now/0` follows the phone's timezone.
+* **On device: no screen here has run on the phone.** Every screen is tested in
+  the BEAM only. Two things cannot be settled on a laptop: the right-swipe
+  versus the enclosing `<Scroll>` (`guides/event_audit.md` marks gesture/scroll
+  conflict as pending physical-device verification), and whether the Android
+  decimal keyboard offers the comma these parsers accept.
+
+**L17 — the clock question is settled, on the device.** The phone came back
+mid-task, so the one item flagged "unverified on device" in `Clock`'s moduledoc
+was measured rather than left open. `mix mob.connect` could not attach to an app
+launched with `am start`: the connector restarts the app to give it a
+serial-suffixed node name (`connector.ex:323`), and an app started by hand never
+registers that name in EPMD. Restarting it through `MobDev.Connector.connect_all/1`
+attached, and an `:rpc` to the device returned:
+
+    local_time       {{2026, 12, 16}, {9, 4, 43}}
+    universal_time   {{2026, 12, 16}, {12, 4, 43}}
+    os:getenv("TZ")  false
+
+Three hours apart, which is `America/Argentina/Buenos_Aires`, and `TZ` unset —
+so the BEAM reads the OS timezone database rather than an environment variable a
+deploy may or may not set. `Clock.local_now/0` wraps exactly this call, so it
+follows the phone. Recorded in the moduledoc as verified, with the measurement.
+
+What this does **not** prove: the screens themselves, since the APK on the phone
+is the old build. The probe measured OTP and Android behaviour, not this
+branch's code.
