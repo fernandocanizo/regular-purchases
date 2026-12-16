@@ -69,8 +69,8 @@ Read from `deps/mob/` at the version in `mix.lock`, not from memory.
 
 ## Tasks
 
-- [ ] T7 — close the `:fixed` re-derivation decision; delete dead `active_items_query/1`. Route: inline.
-- [ ] T8 — `RegularPurchasesUi.Money`: parse and format cents. S8. Route: inline.
+- [x] T7 — close the `:fixed` re-derivation decision; delete dead `active_items_query/1`. Route: inline. Status: done, commit `0e1d05c`, 4 characterisation tests, suite 105.
+- [x] T8 — `RegularPurchasesUi.Money`: parse and format cents. S8. Route: inline. Status: done, RED 0/16 then GREEN 16/16, suite 121.
 - [ ] T9 — Pending screen, the new root. S4,S5,S6,S7. Route: inline.
 - [ ] T10 — Items screen, with the period action sheet and category management. S1,S3,S6. Route: inline.
 - [ ] T11 — History screen, purchases by period with inline price editing. S4. Route: inline.
@@ -106,3 +106,32 @@ January, paid in January and April, switched to monthly in June **immediately
 owes February, March, May and June**. Those months were never on the quarterly
 track, so nothing settles them. Documented in `Schedule`'s moduledoc, in
 `Item`'s, and in spec §4.
+
+**L5 — T8, money at the UI boundary.** RED 0/16 observed, then GREEN 16/16,
+suite 121. One rule covers every input: a final separator followed by one or
+two digits is the decimal point, followed by exactly three it is a thousands
+separator. Both `.` and `,` work in either role, because an Android decimal
+keyboard offers whichever the locale prefers and a receipt is printed however
+it is printed. No float is produced at any point — parsing works on the digit
+strings either side of the separator, which is the whole reason this module
+exists rather than a `String.to_float/1` call.
+
+Refused rather than guessed: more than two decimals, a negative, a trailing
+separator. Also refused: a space *between* digits. Only the edges are trimmed,
+because turning `1 2` into `12` would save a wrong price silently, and that is
+the one failure mode a price field must not have.
+
+`format/1` uses the Argentine convention (`1.234.567,89`) because that is where
+the phone is. **Assumption, flagged:** the spec names no display format. It is
+two module attributes to change, and `parse/1` accepts both conventions either
+way, so flipping it cannot break the round trip — which is itself a test.
+
+**Two of my own mistakes, both caught by a machine rather than by reading:**
+
+1. `mix compile --warnings-as-errors` rejected the first version: Elixir's type
+   checker proved `digits_only/1` can never return `:error`, because the regex
+   in `parse_stripped/1` has already established the string is digits and
+   separators. Two `:error` branches were unreachable defensive code. Removed.
+2. The first `group_digits/1` reversed the graphemes, chunked, joined, reversed
+   the string, then had to un-reverse each group again with a second pass.
+   Reversing the *string* first and chunking that needs no fix-up.
