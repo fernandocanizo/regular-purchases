@@ -461,3 +461,90 @@ passing tests were all still green while the app read `His…`.
 reports `✓ (dist, no restart)`: the running app picks up the new code without
 restarting, and the screen re-renders. Roughly fifteen seconds against two
 minutes for a native build. Use `--native` only when Kotlin or the NIF changes.
+
+**L23 — the user answered the three device questions (2026-12-16), verbatim:**
+*"1. don't know, the gesture works, but there's no animation to actually see
+what's going on. Let's add an animation, so one can cancel de gesture mid-way
+if it pleases"*, *"2. yes"*, *"3. yes"*.
+
+So the decimal keyboard does offer the comma the parser accepts, and it does
+have a Done key: History and Missing prices commit on submit, and nothing is
+lost on Back. Both of those unknowns close with no code change.
+
+**Spike 2 is now fully closed.** The gesture works inside the enclosing
+`<Scroll>`, and the bridge says why by design: a node that declares only
+horizontal swipe handlers gets `detectHorizontalDragGestures`
+(`MobBridge.kt:4723`), which claims the gesture only once the drag crosses slop
+**horizontally**, so a vertical drag is never claimed and reaches the parent
+scroll. The guide's "not confirmed" is settled in the affirmative.
+
+**L24 — the swipe now follows the finger and can be called off.**
+
+The complaint was exact: the gesture works but nothing is drawn on the way, so
+a tick cannot be aimed or cancelled. Two framework facts shaped the answer, both
+read rather than recalled:
+
+1. **Mob has no animation API.** `coming_from_liveview.md:30`: *"There is no
+   general animation API beyond navigation transitions."* There is no tween to
+   run, so the finger-tracking *is* the animation, and the snap back on release
+   is instant. A `send_after` tween engine was considered and rejected: it would
+   be a private animation runtime living in a screen.
+2. **`on_drag` is canvas-only** (`MobBridge.kt:6557`), so the continuous signal
+   had to come from `on_touch`, which observes at Compose's Initial pass and
+   **never consumes** (`MobBridge.kt:4774`). That is what lets it report the
+   finger without taking the gesture away from the swipe detector or the scroll.
+
+**The shape, and the trap it avoids.** `on_touch` reports `x` as dp **from the
+node's own top-left**. Putting `offset_x` on the same node that reports the
+touch measures the finger in a frame that the offset keeps moving: the reported
+`x` stops changing as the node chases the finger, and the offset converges on a
+fixed point instead of tracking. Worse, `detectHorizontalDragGestures`
+accumulates its `dx` in that same local space, so a node that chases the finger
+can drive the swipe's own `dx` toward zero. The fix is structural, not
+arithmetic: the `<Box>` stays still and carries both gestures, and only the
+content `<Row>` inside it takes `offset_x`. Then `offset = x - x0` with nothing
+to integrate and nothing to lag.
+
+**Why the settle moved into Elixir.** The bridge's swipe threshold is
+`minDistance = 30.dp`, hardcoded at `MobBridge.kt:4695` and measured after touch
+slop, so it fires at roughly 38dp of travel — reached almost as soon as the row
+moves. Any visible threshold worth cancelling against is further out than that,
+and two different numbers would mean the cue promises something the detector
+refuses. So `drag_end/3` decides at `:up` against `@drag_commit_dp` (96dp), and
+the cue reads the same attribute. `on_swipe_right` remains, pointing at a
+handler that does nothing **on purpose**: declaring it is what installs the
+horizontal detector that wins the gesture from the `<Scroll>`. It looks like
+dead code and is not; the comment above `@drag_slop_dp` says so.
+
+**This is a behaviour change worth stating:** the distance needed to tick a line
+goes from about 38dp to 96dp, and a drag that returns short of it now settles
+nothing. Previously the classifier's net-`dx` rule gave cancellation by
+accident; now it is the point.
+
+**Mirroring the detector in Elixir.** `on_touch` does not consume, so it also
+sees the start of every vertical scroll. `axis/3` decides once, at 8dp of slop,
+on the dominant axis, and then holds that decision for the rest of the gesture —
+without it a scroll would nudge rows sideways on the way past. Leftward travel
+clamps to zero (only a right-swipe settles) and rightward clamps at 160dp.
+
+**Cost.** Each move re-renders the whole Pending tree, so the handler assigns
+the offset and nothing else: no `load/1`, no query. `delta: 2` halves the
+traffic against the 1dp default. The detectors survive this because the bridge
+keys the swipe on its axis booleans and the touch observer on a constant, never
+on the handles, which change every render (`MobBridge.kt:4669`, `:4774`).
+
+**13 new tests** drive `{:touch, …}` through `handle_info/2` and assert
+`offset_x` in the tree — `text/1` cannot see a prop. They cover slop, the axis
+lock, the left clamp, the max, commit, cancel-by-sliding-back, release-short,
+`:cancel`, the cue's two states, one row moving while its sibling does not, and
+a typed price surviving the drag. **263 passing**, Credo clean, no warnings.
+
+**Not verified on the device, and why.** The code is hot-loaded onto the phone,
+but by the time it was the user had put **real data** into the app — four places
+and five purchases awaiting prices — and nothing was outstanding, so there was
+no row to drag. Creating or deleting records to make one would be writing to
+their data, so it was not done. What remains unproven on hardware is only the
+feel: that `:up` arrives rather than a synthesised `:cancel` once the detector
+has consumed the drag (the bridge's own comment at `MobBridge.kt:4765` says a
+real lift is never consumed upstream of the Initial pass, which is evidence but
+not a measurement), and that the 60 Hz of re-renders keeps up.

@@ -121,6 +121,33 @@ defmodule RegularPurchasesUi.PendingScreen do
 
   # ── events ─────────────────────────────────────────────────────────────────
 
+  # ── the swipe, and why it is driven from Elixir ────────────────────────────
+  #
+  # `on_swipe_right` alone is a verdict with no visible run-up: it fires at
+  # drag end, past a `minDistance` of 30dp hardcoded in the bridge
+  # (`MobBridge.kt:4695`), which is reached almost as soon as a finger moves.
+  # Nothing is drawn on the way there, so a tick cannot be aimed or called off.
+  #
+  # `on_touch` fixes that. It observes at Compose's Initial pass and never
+  # consumes (`MobBridge.kt:4774`), so it reports the finger without taking the
+  # gesture from anyone, and it is keyed on a constant, so the 60 Hz of
+  # re-renders this causes cannot cancel it mid-drag.
+  #
+  # The row then follows the finger via `offset_x`, and the settle is decided
+  # here, at `:up`, against @drag_commit_dp. One number drives both what is
+  # drawn and what is committed, which is the point: the cue cannot promise
+  # something the threshold would refuse.
+  #
+  # `on_swipe_right` stays, pointing at a handler that does nothing on purpose.
+  # Declaring a horizontal-only swipe is what makes the bridge install
+  # `detectHorizontalDragGestures`, and that detector claims the gesture once
+  # it crosses slop horizontally (`MobBridge.kt:4723`), which is the only thing
+  # keeping the enclosing `<Scroll>` from scrolling the list out from under a
+  # sideways drag. Delete it and the list slides while the row does.
+  @drag_slop_dp 8
+  @drag_commit_dp 96
+  @drag_max_dp 160
+
   @impl Mob.Screen
   def handle_info({:tap, {:filter, :all}}, socket) do
     {:noreply, socket |> Mob.Socket.assign(:category_id, nil) |> load()}
@@ -141,8 +168,26 @@ defmodule RegularPurchasesUi.PendingScreen do
     {:noreply, settle(socket, item_id, period)}
   end
 
-  def handle_info({:swipe_right, {:settle, item_id, period}}, socket) do
-    {:noreply, settle(socket, item_id, period)}
+  # Deliberately nothing. See the note above @drag_slop_dp: this handler exists
+  # so that the horizontal detector is installed and wins the gesture from the
+  # `<Scroll>`. The settle is decided at `:up`, from the distance actually
+  # dragged, so acting here too would tick the line twice.
+  def handle_info({:swipe_right, {:claim, _item_id, _period}}, socket) do
+    {:noreply, socket}
+  end
+
+  def handle_info({:touch, {:drag, item_id, period}, %{phase: :down, x: x, y: y}}, socket) do
+    drag = %{key: {item_id, period}, x0: x, y0: y, dx: 0.0, axis: :undecided}
+    {:noreply, Mob.Socket.assign(socket, :drag, drag)}
+  end
+
+  def handle_info({:touch, {:drag, item_id, period}, %{phase: :move, x: x, y: y}}, socket) do
+    {:noreply, drag_move(socket, {item_id, period}, x, y)}
+  end
+
+  def handle_info({:touch, {:drag, item_id, period}, %{phase: phase}}, socket)
+      when phase in [:up, :cancel] do
+    {:noreply, drag_end(socket, {item_id, period}, phase)}
   end
 
   def handle_info({:tap, :open_history}, socket) do
@@ -186,6 +231,62 @@ defmodule RegularPurchasesUi.PendingScreen do
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # ── the drag ───────────────────────────────────────────────────────────────
+
+  # `on_touch` does not consume, so this also sees the start of every vertical
+  # scroll. Deciding the axis once, at slop, and then holding that decision is
+  # what stops a scroll from nudging rows sideways on the way past.
+  defp drag_move(%{assigns: %{drag: %{key: key} = drag}} = socket, key, x, y) do
+    case axis(drag.axis, x - drag.x0, y - drag.y0) do
+      :undecided ->
+        socket
+
+      :vertical ->
+        Mob.Socket.assign(socket, :drag, %{drag | axis: :vertical, dx: 0.0})
+
+      :horizontal ->
+        Mob.Socket.assign(socket, :drag, %{drag | axis: :horizontal, dx: clamp(x - drag.x0)})
+    end
+  end
+
+  # A move for a row that is not the one being dragged: a second finger, or a
+  # message that outlived its drag.
+  defp drag_move(socket, _key, _x, _y), do: socket
+
+  defp axis(:horizontal, _dx, _dy), do: :horizontal
+  defp axis(:vertical, _dx, _dy), do: :vertical
+
+  defp axis(:undecided, dx, dy) do
+    cond do
+      abs(dx) < @drag_slop_dp and abs(dy) < @drag_slop_dp -> :undecided
+      abs(dx) > abs(dy) -> :horizontal
+      true -> :vertical
+    end
+  end
+
+  # Only a right-swipe settles, so leftward travel is not a negative offset,
+  # it is no offset: the row has nothing to reveal on that side.
+  defp clamp(dx) when dx <= 0, do: 0.0
+  defp clamp(dx), do: min(dx, @drag_max_dp) * 1.0
+
+  defp drag_end(%{assigns: %{drag: %{key: key, axis: :horizontal, dx: dx}}} = socket, key, :up)
+       when dx >= @drag_commit_dp do
+    {item_id, period} = key
+    socket |> Mob.Socket.assign(:drag, nil) |> settle(item_id, period)
+  end
+
+  # Everything else lets go: short of the threshold, the wrong axis, or a
+  # cancel. `load/1` clears the offset too, so a settle cannot leave a row
+  # parked off to the side.
+  defp drag_end(%{assigns: %{drag: %{key: key}}} = socket, key, _phase) do
+    Mob.Socket.assign(socket, :drag, nil)
+  end
+
+  defp drag_end(socket, _key, _phase), do: socket
+
+  defp row_offset(%{drag: %{key: key, axis: :horizontal, dx: dx}}, key), do: dx
+  defp row_offset(_assigns, _key), do: 0.0
 
   # ── settling ───────────────────────────────────────────────────────────────
 
@@ -239,7 +340,8 @@ defmodule RegularPurchasesUi.PendingScreen do
       category_id: category_id,
       lines: Purchasing.outstanding(today, opts),
       categories: categories,
-      missing_count: Purchasing.count_missing_prices()
+      missing_count: Purchasing.count_missing_prices(),
+      drag: nil
     )
   end
 
@@ -330,12 +432,23 @@ defmodule RegularPurchasesUi.PendingScreen do
     key = {line.item.id, period}
     settle_tag = {self(), {:settle, line.item.id, period}}
     price_tag = {self(), {:price, line.item.id, period}}
+    claim_tag = {self(), {:claim, line.item.id, period}}
+    touch_tag = {self(), {:drag, line.item.id, period}, moves: true, delta: 2}
     wrong? = MapSet.member?(assigns.price_errors, key)
+    offset = row_offset(assigns, key)
 
     ~MOB"""
     <Column id={"line-" <> to_string(line.item.id) <> "-" <> period} fill_width={true}>
-      <Box fill_width={true} on_swipe_right={settle_tag} padding={:space_sm}>
-        <Row fill_width={true}>
+      <Box fill_width={true} on_swipe_right={claim_tag} on_touch={touch_tag}>
+        <Row fill_width={true} padding={:space_sm}>
+          <Text
+            text={reveal_label(offset)}
+            text_size={:sm}
+            text_color={reveal_color(offset)}
+            max_lines={1}
+          />
+        </Row>
+        <Row fill_width={true} padding={:space_sm} offset_x={offset} background={:background}>
           <Column weight={1}>
             <Text text={line.item.name} text_size={:base} text_color={:on_surface} max_lines={1} />
             <Text text={subtitle(line)} text_size={:xs} text_color={:muted} />
@@ -366,6 +479,15 @@ defmodule RegularPurchasesUi.PendingScreen do
     </Column>
     """
   end
+
+  # The cue behind the row. It says which of the two things a release will do,
+  # so the threshold is never a guess. Both read @drag_commit_dp, the same
+  # number `drag_end/3` commits on.
+  defp reveal_label(offset) when offset >= @drag_commit_dp, do: "Release to tick"
+  defp reveal_label(_short), do: "Keep sliding"
+
+  defp reveal_color(offset) when offset >= @drag_commit_dp, do: :primary
+  defp reveal_color(_short), do: :muted
 
   # The period is what is being settled, and S5 makes it the thing that
   # distinguishes two lines of the same item, so it is never hidden. The place

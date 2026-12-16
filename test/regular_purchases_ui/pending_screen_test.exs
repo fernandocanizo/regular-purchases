@@ -42,6 +42,19 @@ defmodule RegularPurchasesUi.PendingScreenTest do
   end
 
   defp tag(item, period), do: {:settle, item.id, Date.to_iso8601(period)}
+  defp claim_tag(item, period), do: {:claim, item.id, Date.to_iso8601(period)}
+  defp drag_tag(item, period), do: {:drag, item.id, Date.to_iso8601(period)}
+
+  defp touch(view, item, period, phase, x, y \\ 0.0) do
+    payload = %{phase: phase, x: x, y: y, pointer_id: 1, width: 400.0, height: 60.0}
+    render_info(view, {:touch, drag_tag(item, period), payload})
+  end
+
+  # The content row is the only one carrying `offset_x`; the cue behind it and
+  # the nav row have none, so this picks out exactly the rows that move.
+  defp offsets(view) do
+    view |> find_all(:row) |> Enum.map(& &1.props[:offset_x]) |> Enum.reject(&is_nil/1)
+  end
 
   # `text/1` gathers `:text` nodes only, so a Button's label is not in it. The
   # chips live in the one `:wrap`, which keeps this away from the nav buttons.
@@ -114,13 +127,16 @@ defmodule RegularPurchasesUi.PendingScreenTest do
       assert [%Purchase{amount_cents: nil, period: ~D[2026-12-01]}] = Repo.all(Purchase)
     end
 
-    test "swiping right settles it too (S7)" do
+    test "the bare swipe no longer settles: it only claims the gesture (S7)" do
       item = item!(%{name: "Omega3"})
 
-      view = render_info(mount_pending(), {:swipe_right, tag(item, ~D[2026-12-01])})
+      view = render_info(mount_pending(), {:swipe_right, claim_tag(item, ~D[2026-12-01])})
 
-      assert assigns(view).lines == []
-      assert [%Purchase{}] = Repo.all(Purchase)
+      # The handler exists so the bridge installs its horizontal detector and
+      # the enclosing Scroll loses the gesture. Settling is the drag's job, so
+      # that one number decides both the cue and the commit.
+      assert [%{period: ~D[2026-12-01]}] = assigns(view).lines
+      assert Repo.all(Purchase) == []
     end
 
     test "records the day it happened, not the period it settles" do
@@ -380,6 +396,188 @@ defmodule RegularPurchasesUi.PendingScreenTest do
         |> render_info({:change, tag(item, ~D[2026-12-01]), true})
 
       assert assigns(view).category_id == farmacy.id
+    end
+  end
+
+  describe "sliding a line sideways (S7)" do
+    test "the row follows the finger once the drag is clearly sideways" do
+      item = item!(%{name: "Omega3"})
+
+      view = mount_pending()
+      assert offsets(view) == [0.0]
+
+      view = touch(view, item, ~D[2026-12-01], :down, 10.0)
+      view = touch(view, item, ~D[2026-12-01], :move, 70.0)
+
+      assert offsets(view) == [60.0]
+    end
+
+    test "nothing moves before the finger has travelled past the slop" do
+      item = item!(%{name: "Omega3"})
+
+      view =
+        mount_pending()
+        |> touch(item, ~D[2026-12-01], :down, 10.0)
+        |> touch(item, ~D[2026-12-01], :move, 14.0)
+
+      assert offsets(view) == [0.0]
+      assert assigns(view).drag.axis == :undecided
+    end
+
+    # on_touch observes without consuming, so it sees the beginning of every
+    # vertical scroll as well. Without this the list would nudge rows sideways
+    # on the way past.
+    test "a drag that starts downwards is ignored for the rest of the gesture" do
+      item = item!(%{name: "Omega3"})
+
+      view =
+        mount_pending()
+        |> touch(item, ~D[2026-12-01], :down, 10.0, 10.0)
+        |> touch(item, ~D[2026-12-01], :move, 12.0, 90.0)
+
+      assert assigns(view).drag.axis == :vertical
+      assert offsets(view) == [0.0]
+
+      # Even a later, decisively sideways move does not revive it.
+      view = touch(view, item, ~D[2026-12-01], :move, 300.0, 90.0)
+
+      assert offsets(view) == [0.0]
+    end
+
+    test "leftward travel is no offset, because only a right-swipe settles" do
+      item = item!(%{name: "Omega3"})
+
+      view =
+        mount_pending()
+        |> touch(item, ~D[2026-12-01], :down, 200.0)
+        |> touch(item, ~D[2026-12-01], :move, 100.0)
+
+      assert offsets(view) == [0.0]
+    end
+
+    test "the row stops at the maximum however far the finger goes" do
+      item = item!(%{name: "Omega3"})
+
+      view =
+        mount_pending()
+        |> touch(item, ~D[2026-12-01], :down, 0.0)
+        |> touch(item, ~D[2026-12-01], :move, 5000.0)
+
+      assert offsets(view) == [160.0]
+    end
+
+    test "releasing past the threshold settles the line" do
+      item = item!(%{name: "Omega3"})
+
+      view =
+        mount_pending()
+        |> touch(item, ~D[2026-12-01], :down, 0.0)
+        |> touch(item, ~D[2026-12-01], :move, 120.0)
+        |> touch(item, ~D[2026-12-01], :up, 120.0)
+
+      assert assigns(view).lines == []
+      assert [%Purchase{period: ~D[2026-12-01]}] = Repo.all(Purchase)
+    end
+
+    # The whole point of the animation: a tick can be called off part-way.
+    test "sliding back before letting go calls the tick off" do
+      item = item!(%{name: "Omega3"})
+
+      view =
+        mount_pending()
+        |> touch(item, ~D[2026-12-01], :down, 0.0)
+        |> touch(item, ~D[2026-12-01], :move, 140.0)
+        |> touch(item, ~D[2026-12-01], :move, 20.0)
+        |> touch(item, ~D[2026-12-01], :up, 20.0)
+
+      assert [%{period: ~D[2026-12-01]}] = assigns(view).lines
+      assert Repo.all(Purchase) == []
+      assert offsets(view) == [0.0]
+    end
+
+    test "releasing short of the threshold settles nothing and snaps back" do
+      item = item!(%{name: "Omega3"})
+
+      view =
+        mount_pending()
+        |> touch(item, ~D[2026-12-01], :down, 0.0)
+        |> touch(item, ~D[2026-12-01], :move, 95.0)
+        |> touch(item, ~D[2026-12-01], :up, 95.0)
+
+      assert Repo.all(Purchase) == []
+      assert offsets(view) == [0.0]
+    end
+
+    test "a cancelled gesture settles nothing, even past the threshold" do
+      item = item!(%{name: "Omega3"})
+
+      view =
+        mount_pending()
+        |> touch(item, ~D[2026-12-01], :down, 0.0)
+        |> touch(item, ~D[2026-12-01], :move, 150.0)
+        |> touch(item, ~D[2026-12-01], :cancel, 150.0)
+
+      assert Repo.all(Purchase) == []
+      assert offsets(view) == [0.0]
+    end
+
+    test "the cue says which of the two things letting go will do" do
+      item = item!(%{name: "Omega3"})
+
+      view =
+        mount_pending()
+        |> touch(item, ~D[2026-12-01], :down, 0.0)
+        |> touch(item, ~D[2026-12-01], :move, 50.0)
+
+      assert text(view) =~ "Keep sliding"
+      refute text(view) =~ "Release to tick"
+
+      view = touch(view, item, ~D[2026-12-01], :move, 120.0)
+
+      assert text(view) =~ "Release to tick"
+      refute text(view) =~ "Keep sliding"
+    end
+
+    # One item can own several outstanding lines (S5), so the drag is keyed by
+    # item and period together. Dragging one must not drag its sibling.
+    test "only the row being dragged moves" do
+      item = item!(%{name: "Gas", schedule_kind: :fixed, anchor_period: ~D[2026-11-01]})
+
+      view = mount_pending()
+
+      assert [%{period: ~D[2026-11-01]}, %{period: ~D[2026-12-01]}] = assigns(view).lines
+
+      view =
+        view
+        |> touch(item, ~D[2026-11-01], :down, 0.0)
+        |> touch(item, ~D[2026-11-01], :move, 120.0)
+
+      assert Enum.sort(offsets(view)) == [0.0, 120.0]
+    end
+
+    test "settling through a drag clears the offset, leaving no row parked aside" do
+      item = item!(%{name: "Gas", schedule_kind: :fixed, anchor_period: ~D[2026-11-01]})
+
+      view =
+        mount_pending()
+        |> touch(item, ~D[2026-11-01], :down, 0.0)
+        |> touch(item, ~D[2026-11-01], :move, 120.0)
+        |> touch(item, ~D[2026-11-01], :up, 120.0)
+
+      assert assigns(view).drag == nil
+      assert offsets(view) == [0.0]
+    end
+
+    test "a drag carries the price typed into the row, as the toggle does" do
+      item = item!(%{name: "Omega3"})
+
+      mount_pending()
+      |> render_info({:change, {:price, item.id, "2026-12-01"}, "1.234,56"})
+      |> touch(item, ~D[2026-12-01], :down, 0.0)
+      |> touch(item, ~D[2026-12-01], :move, 120.0)
+      |> touch(item, ~D[2026-12-01], :up, 120.0)
+
+      assert [%Purchase{amount_cents: 123_456}] = Repo.all(Purchase)
     end
   end
 end
