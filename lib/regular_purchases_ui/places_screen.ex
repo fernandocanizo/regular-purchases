@@ -74,22 +74,11 @@ defmodule RegularPurchasesUi.PlacesScreen do
           <Spacer size={8} />
           <Button text="Add" fill_width={false} padding={:space_sm} on_tap={add} />
         </Row>
-        <Text
-          :if={@error}
-          text={@error}
-          text_size={:xs}
-          text_color={:error}
-          padding_top={4}
-        />
+        <Text :if={@error} text={@error} text_size={:xs} text_color={:error} padding_top={4} />
         <Spacer size={16} />
         {place_list(assigns)}
         <Spacer size={24} />
-        <Button
-          text="Back"
-          background={:surface}
-          text_color={:on_surface}
-          on_tap={back}
-        />
+        <Button text="Back" background={:surface} text_color={:on_surface} on_tap={back} />
       </Column>
     </Scroll>
     """
@@ -204,7 +193,8 @@ defmodule RegularPurchasesUi.PlacesScreen do
     %{
       type: :column,
       props: %{fill_width: true},
-      children: Enum.map(assigns.categories, &place_row(&1, assigns.editing, assigns.editing_name))
+      children:
+        Enum.map(assigns.categories, &place_row(&1, assigns.editing, assigns.editing_name))
     }
   end
 

@@ -47,13 +47,7 @@ defmodule RegularPurchasesUi.ItemsScreen do
           padding_bottom={12}
         />
         <Button text="Add an item" on_tap={add} />
-        <Text
-          :if={@error}
-          text={@error}
-          text_size={:xs}
-          text_color={:error}
-          padding_top={8}
-        />
+        <Text :if={@error} text={@error} text_size={:xs} text_color={:error} padding_top={8} />
         <Spacer size={16} />
         {section(assigns.active, assigns.retired)}
         {retired_section(assigns.retired)}
