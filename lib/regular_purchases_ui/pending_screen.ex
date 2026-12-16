@@ -50,6 +50,8 @@ defmodule RegularPurchasesUi.PendingScreen do
 
   @impl Mob.Screen
   def render(assigns) do
+    places = {self(), :open_places}
+
     ~MOB"""
     <Scroll background={:background}>
       <Column background={:background} padding={:space_md} fill_width={true}>
@@ -60,6 +62,8 @@ defmodule RegularPurchasesUi.PendingScreen do
         {chips(assigns)}
         <Spacer size={16} />
         {lines(assigns)}
+        <Spacer size={24} />
+        <Button text="Places" background={:surface} text_color={:on_surface} on_tap={places} />
       </Column>
     </Scroll>
     """
@@ -92,6 +96,17 @@ defmodule RegularPurchasesUi.PendingScreen do
 
   def handle_info({:swipe_right, {:settle, item_id, period}}, socket) do
     {:noreply, settle(socket, item_id, period)}
+  end
+
+  def handle_info({:tap, :open_places}, socket) do
+    {:noreply, Mob.Socket.push_screen(socket, RegularPurchasesUi.PlacesScreen, %{notify: self()})}
+  end
+
+  # A screen above changed something and popped. Nothing re-mounts this screen
+  # (see `guides/navigation.md`: screens "stay alive with their state"), so a
+  # stale list is the default unless the screen above says so.
+  def handle_info(:purchasing_changed, socket) do
+    {:noreply, load(socket)}
   end
 
   def handle_info({:change, {:price, item_id, period}, text}, socket) do

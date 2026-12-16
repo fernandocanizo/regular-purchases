@@ -43,8 +43,11 @@ defmodule RegularPurchasesUi.PendingScreenTest do
 
   defp tag(item, period), do: {:settle, item.id, Date.to_iso8601(period)}
 
-  # `text/1` gathers `:text` nodes only, so a Button's label is not in it.
-  defp button_labels(view), do: view |> find_all(:button) |> Enum.map(& &1.props[:text])
+  # `text/1` gathers `:text` nodes only, so a Button's label is not in it. The
+  # chips live in the one `:wrap`, which keeps this away from the nav buttons.
+  defp chip_labels(view) do
+    view |> find(:wrap) |> find_all(:button) |> Enum.map(& &1.props[:text])
+  end
 
   describe "mount" do
     test "renders a tree the native layer can draw" do
@@ -211,6 +214,30 @@ defmodule RegularPurchasesUi.PendingScreenTest do
     end
   end
 
+  describe "navigation" do
+    test "opens the places screen, handing it a way to report back" do
+      view = render_info(mount_pending(), {:tap, :open_places})
+
+      assert navigated_to(view) == RegularPurchasesUi.PlacesScreen
+    end
+
+    test "reloads when a screen above reports a change, since popping back does not re-mount" do
+      item = item!(%{})
+      view = mount_pending()
+
+      assert [_one] = assigns(view).lines
+
+      # Something settled this line while another screen was on top.
+      {:ok, _} = Purchasing.settle(%{item: item, period: ~D[2026-12-01]}, @today)
+
+      assert [_still_stale] = assigns(view).lines
+
+      view = render_info(view, :purchasing_changed)
+
+      assert assigns(view).lines == []
+    end
+  end
+
   describe "category filter chips (S6)" do
     setup do
       farmacy = category!("Farmacy")
@@ -221,7 +248,7 @@ defmodule RegularPurchasesUi.PendingScreenTest do
     end
 
     test "shows every category as a chip, plus All" do
-      assert button_labels(mount_pending()) == ["All", "Farmacy"]
+      assert chip_labels(mount_pending()) == ["All", "Farmacy"]
     end
 
     test "picking a chip narrows the list to that place" do

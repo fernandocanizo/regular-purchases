@@ -72,9 +72,10 @@ Read from `deps/mob/` at the version in `mix.lock`, not from memory.
 - [x] T7 — close the `:fixed` re-derivation decision; delete dead `active_items_query/1`. Route: inline. Status: done, commit `0e1d05c`, 4 characterisation tests, suite 105.
 - [x] T8 — `RegularPurchasesUi.Money`: parse and format cents. S8. Route: inline. Status: done, RED 0/16 then GREEN 16/16, suite 121.
 - [x] T9 — Pending screen, the new root. S4,S5,S6,S7. Route: inline. Status: done, RED 0/20 then GREEN 20/20, suite 139.
-- [ ] T10 — Items screen, with the period action sheet and category management. S1,S3,S6. Route: inline.
-- [ ] T11 — History screen, purchases by period with inline price editing. S4. Route: inline.
-- [ ] T12 — Missing prices screen. S4. Route: inline.
+- [x] T10 — Places screen: the categories S6 filters by. S6. Route: inline. Status: done, RED 0/16 then GREEN 16/16, suite 157.
+- [ ] T11 — Items screen and the item form, with the period and kind pickers. S1,S3,S6. Route: inline.
+- [ ] T12 — History screen, purchases by period with inline price editing. S4. Route: inline.
+- [ ] T13 — Missing prices screen. S4. Route: inline.
 
 ## Log
 
@@ -191,3 +192,32 @@ number or token, and per-edge padding is `padding_top/right/bottom/left`.
 props. `width` on a `<TextField>` was checked the other way and is fine —
 `MobBridge.kt:7770` reads it in the shared modifier builder, so it applies to
 any node, not just images.
+
+**L9 — T10, the Places screen.** RED 0/16 then GREEN 16/16, suite 157, Credo
+clean, no compiler warnings.
+
+**A gap in spec §5, not a new requirement.** §5 lists four screens and none of
+them creates a category. Without one the Pending screen's filter chips are
+permanently empty and the item form's category field has nothing to offer, so
+S6 is undeliverable as written. Added as a small fifth screen — list, name
+field, rename, delete — reached from a button on Pending. Flagged as an
+interpretation.
+
+**The stale-screen problem, solved rather than ignored.**
+`guides/navigation.md` says a screen that is popped back to "stays alive with
+their state", and `Mob.Screen` has no appear or resume callback (grepped the
+source, not guessed). A screen that changes data therefore has to tell the one
+below: the pusher passes its pid as `notify`, the child sends
+`:purchasing_changed` after every write, and Pending reloads on it. A test
+drives exactly that: it settles a line behind the screen's back, asserts the
+list is *still stale*, then asserts the message fixes it.
+
+**An alert answer is a bare atom** (`Mob.Alert`'s button table), so it cannot
+carry which place is being deleted. The id is kept on the socket as
+`pending_delete` and cleared on both answer and dismissal.
+
+**L10 — a third wrong assertion of my own.** `button_labels/1` matched every
+button on the screen, so adding the Places nav button broke the chip test. The
+assertion now reads the chips out of the one `:wrap` node, which is what it
+meant all along — the test was coupled to the whole screen when it only cared
+about the chips.
