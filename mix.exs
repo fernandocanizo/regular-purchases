@@ -9,10 +9,15 @@ defmodule RegularPurchases.MixProject do
       start_permanent: false,
       deps: deps(),
       aliases: aliases(),
+      elixirc_paths: elixirc_paths(Mix.env()),
       erlc_paths: ["src"],
       erlc_options: [:debug_info]
     ]
   end
+
+  # test/support holds DataCase, which only the test run needs.
+  defp elixirc_paths(:test), do: ["lib", "test/support"]
+  defp elixirc_paths(_), do: ["lib"]
 
   def application do
     [extra_applications: [:logger]]
@@ -20,7 +25,7 @@ defmodule RegularPurchases.MixProject do
 
   defp deps do
     [
-      {:mob,     "~> 0.9.42"},
+      {:mob, "~> 0.9.42"},
       {:mob_dev, "~> 0.7.41", only: :dev, runtime: false},
       {:ecto_sqlite3, "~> 0.18"},
       # Code quality — Credo + ex_slop (catches AI-generated patterns
