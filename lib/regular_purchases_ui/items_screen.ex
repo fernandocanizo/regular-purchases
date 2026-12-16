@@ -6,11 +6,12 @@ defmodule RegularPurchasesUi.ItemsScreen do
   `active` flag exists so retiring preserves purchase history, and a list that
   hid retired items entirely would leave the user no way to bring one back.
 
-  Deleting is offered only as a way out of a typo. `Purchasing.delete_item/1`
-  refuses with `{:error, :has_purchases}` once anything has been bought,
-  because `purchases.item_id` cascades and the delete would silently take the
-  history with it. The screen's job is to turn that refusal into a sentence
-  that names the alternative.
+  Retiring is the only way to remove something here, by the user's decision of
+  2026-12-16. `Purchasing.delete_item/1` still exists and still refuses with
+  `{:error, :has_purchases}` — `purchases.item_id` cascades, so deleting a
+  bought-from item would silently destroy its history — but no screen offers
+  it. The consequence is deliberate and worth knowing: a mistyped item cannot
+  be erased, only retired, so it stays in the Retired section for good.
   """
   use Mob.Screen
 
@@ -24,9 +25,7 @@ defmodule RegularPurchasesUi.ItemsScreen do
       |> Mob.Socket.assign(
         notify: Map.get(params, :notify),
         today: Map.get(params, :today),
-        category_id: Map.get(params, :category_id),
-        pending_delete: nil,
-        error: nil
+        category_id: Map.get(params, :category_id)
       )
       |> load()
 
@@ -49,7 +48,6 @@ defmodule RegularPurchasesUi.ItemsScreen do
           padding_bottom={12}
         />
         <Button text="Add an item" on_tap={add} />
-        <Text :if={@error} text={@error} text_size={:xs} text_color={:error} padding_top={8} />
         <Spacer size={16} />
         {PlaceFilter.chips(@categories, @category_id, &{self(), {:filter, &1}})}
         <Spacer size={16} />
@@ -79,47 +77,6 @@ defmodule RegularPurchasesUi.ItemsScreen do
     {:ok, _} = socket |> item(id) |> Purchasing.restore_item()
 
     {:noreply, changed(socket)}
-  end
-
-  def handle_info({:tap, {:delete, id}}, socket) do
-    item = item(socket, id)
-
-    socket =
-      socket
-      |> Mob.Socket.assign(pending_delete: id, error: nil)
-      |> Mob.Alert.alert(
-        title: "Delete #{item.name}?",
-        message: "Only possible while nothing has been bought against it.",
-        buttons: [
-          [label: "Delete", style: :destructive, action: :confirm_delete],
-          [label: "Keep", style: :cancel]
-        ]
-      )
-
-    {:noreply, socket}
-  end
-
-  def handle_info({:alert, :confirm_delete}, socket) do
-    item = item(socket, socket.assigns.pending_delete)
-
-    socket = Mob.Socket.assign(socket, :pending_delete, nil)
-
-    case item && Purchasing.delete_item(item) do
-      {:error, :has_purchases} ->
-        {:noreply,
-         Mob.Socket.assign(
-           socket,
-           :error,
-           "#{item.name} has purchases, so deleting it would take them too. Retire it instead."
-         )}
-
-      _deleted_or_gone ->
-        {:noreply, changed(socket)}
-    end
-  end
-
-  def handle_info({:alert, :dismiss}, socket) do
-    {:noreply, Mob.Socket.assign(socket, :pending_delete, nil)}
   end
 
   # The form reports here, and this has to go further down: Pending is below and
@@ -212,15 +169,8 @@ defmodule RegularPurchasesUi.ItemsScreen do
     }
   end
 
-  # Delete is offered on active items only. Retiring *is* the soft delete, so on
-  # something already retired a Delete button is either a button that can only
-  # fail — `delete_item/1` refuses the moment anything has been bought, which is
-  # the usual reason a thing gets retired — or a destructive escape hatch sitting
-  # next to an item the user has already put away. A retired typo can still be
-  # removed: restore it, then delete.
   defp row(item, state) do
     open = {self(), {:open, item.id}}
-    delete = {self(), {:delete, item.id}}
     toggle = {self(), {if(state == :active, do: :retire, else: :restore), item.id}}
     toggle_label = if state == :active, do: "Retire", else: "Restore"
 
@@ -239,17 +189,6 @@ defmodule RegularPurchasesUi.ItemsScreen do
           background={:surface}
           text_color={:on_surface}
           on_tap={toggle}
-        />
-        <Spacer :if={state == :active} size={8} />
-        <Button
-          :if={state == :active}
-          text="Delete"
-          fill_width={false}
-          padding={:space_sm}
-          text_size={:sm}
-          background={:surface}
-          text_color={:error}
-          on_tap={delete}
         />
       </Row>
       <Divider />

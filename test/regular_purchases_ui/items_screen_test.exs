@@ -176,40 +176,30 @@ defmodule RegularPurchasesUi.ItemsScreenTest do
   end
 
   describe "which buttons a row offers" do
-    test "an active item offers both retiring and deleting" do
+    # Retiring is the only removal there is, by the user's decision of
+    # 2026-12-16: no screen offers delete any more.
+    test "an active item offers retiring, and nothing destructive" do
       item = item!(%{})
 
-      assert row_buttons(mount_screen(ItemsScreen), item) == ["Retire", "Delete"]
+      assert row_buttons(mount_screen(ItemsScreen), item) == ["Retire"]
     end
 
-    # Retiring is itself the soft delete. On something already retired, Delete
-    # is a button that can only fail once anything has been bought against it,
-    # which is the usual reason a thing was retired in the first place.
-    test "a retired item offers only restoring" do
+    test "a retired item offers restoring" do
       item = item!(%{})
       {:ok, _} = Purchasing.retire_item(item)
 
       assert row_buttons(mount_screen(ItemsScreen), item) == ["Restore"]
     end
 
-    test "retiring an item takes its Delete button away" do
-      item = item!(%{})
+    test "no row anywhere offers Delete" do
+      kept = item!(%{name: "Omega3"})
+      gone = item!(%{name: "Walnuts"})
+      {:ok, _} = Purchasing.retire_item(gone)
+
       view = mount_screen(ItemsScreen)
-      assert "Delete" in row_buttons(view, item)
 
-      view = render_info(view, {:tap, {:retire, item.id}})
-
-      refute "Delete" in row_buttons(view, item)
-    end
-
-    # The way out for a retired typo, so nothing is actually unreachable.
-    test "restoring it brings the Delete button back" do
-      item = item!(%{})
-      {:ok, _} = Purchasing.retire_item(item)
-
-      view = render_info(mount_screen(ItemsScreen), {:tap, {:restore, item.id}})
-
-      assert row_buttons(view, item) == ["Retire", "Delete"]
+      refute "Delete" in row_buttons(view, kept)
+      refute "Delete" in row_buttons(view, gone)
     end
   end
 
@@ -264,46 +254,6 @@ defmodule RegularPurchasesUi.ItemsScreenTest do
       view = render_info(view, :purchasing_changed)
 
       assert Enum.map(assigns(view).active, & &1.id) == [item.id]
-    end
-  end
-
-  describe "deleting" do
-    test "asks first" do
-      item = item!(%{name: "Omega3"})
-
-      view = render_info(mount_screen(ItemsScreen), {:tap, {:delete, item.id}})
-
-      assert [%{title: title}] = alerts(view)
-      assert title =~ "Omega3"
-      assert Purchasing.get_item(item.id)
-    end
-
-    test "deleting an item never bought removes it" do
-      item = item!(%{})
-
-      view =
-        ItemsScreen
-        |> mount_screen()
-        |> render_info({:tap, {:delete, item.id}})
-        |> answer_alert("Delete")
-
-      assert Purchasing.get_item(item.id) == nil
-      assert assigns(view).active == []
-    end
-
-    test "refuses once something has been bought, and explains why" do
-      item = item!(%{})
-      {:ok, _} = Purchasing.settle(%{item: item, period: ~D[2026-12-01]}, ~D[2026-12-10])
-
-      view =
-        ItemsScreen
-        |> mount_screen()
-        |> render_info({:tap, {:delete, item.id}})
-        |> answer_alert("Delete")
-
-      assert Purchasing.get_item(item.id)
-      assert text(view) =~ "has purchases"
-      assert text(view) =~ "Retire"
     end
   end
 end

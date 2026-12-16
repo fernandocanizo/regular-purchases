@@ -674,3 +674,60 @@ behaviour change, which means nothing had ever pinned which buttons a row
 offers in either state. Now active, retired, the transition each way, and the
 restore-then-delete route are all held. **288 passing**, Credo clean, no
 warnings, hot-loaded onto the phone.
+
+**L28 — Delete removed outright, a menu, an About screen, and versioning
+(2026-12-16).**
+
+**First, a correction I owe the record.** L27 read *"remove the delete button
+for the items that have soft delete"* as "items already retired". The user then
+reported still seeing Retire and Delete. They were right that nothing had
+changed for them, and wrong about the cause: the build was live — a screenshot
+of their phone showed the `Sin clasificar` chip from the previous commit — but
+my change only touched *retired* rows, and all of their items are active. Asked
+where Delete should live, they chose **remove it entirely**, with the
+consequence stated up front: a mistyped item can now never be erased, only
+retired, so it stays in the Retired section for good. That is their call, made
+with the trade-off in front of them.
+
+Rows are now simply: active → `Retire`, retired → `Restore`. The alert, the
+`pending_delete` and `error` assigns, and the `:has_purchases` message all go
+with the button. `Purchasing.delete_item/1` **stays**, uncalled by any screen:
+its refusal encodes a real fact about the schema — `purchases.item_id`
+cascades — and that is worth keeping stated and tested whether or not a button
+points at it.
+
+**A menu, because Mob has none.** `guides/events.md` is explicit that there is
+no "core picker, menu, or segmented-control primitive", so the top-right `⋯` is
+an ordinary `<Button>` opening `Mob.Alert.action_sheet/2`. Bare atoms are safe
+for its answers because the entries are fixed at compile time; the same would
+not hold for a list built from the database, which is why the item form uses a
+`<Sheet>` for places. The header became a `<Row>`: title column at `weight 1`,
+trigger on the right.
+
+**Versioning: one source, and a trap avoided.** `mix.exs` holds the version.
+`RegularPurchases.Version.current/0` reads it back through
+`Application.spec(:regular_purchases, :vsn)` — what the compiler recorded, not
+a second copy someone must remember to update — and About renders it at
+*render* time, so a hot-loaded build reports itself without being reopened.
+
+`android/app/build.gradle` reads `versionName` out of `mix.exs` at configure
+time. **`versionCode` is deliberately left as a literal integer**, because
+`mix mob.republish --android` rewrites that line with the regex
+`\bversionCode\s+(\d+)` (`mob.republish.ex:164`) and raises if it cannot
+match — an expression there would break publishing. The split is also the
+honest one: `versionCode` counts uploads to Play, which is not the same thing
+as a release of this app.
+
+Proven end to end rather than assumed: `mix.exs` says `0.1.0`, and after a
+native build `adb shell dumpsys package` reports `versionName=0.1.0`, where it
+had said `1.0` before.
+
+**8 new tests.** About renders, says what the app is, shows the compiled
+version, and — the one that matters — asserts that version equals the string
+parsed straight out of `mix.exs`, so the two can never drift silently. Plus the
+menu's contents, that About opens from it, and that no row anywhere offers
+Delete. **292 passing**, Credo clean, no warnings.
+
+**Still unversioned in any released sense:** there is no CHANGELOG and no tag.
+Say the word and `0.1.0` can be tagged with release notes generated from the
+work-unit commits on this branch.

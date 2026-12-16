@@ -703,4 +703,30 @@ defmodule RegularPurchasesUi.PendingScreenTest do
       assert [%Purchase{amount_cents: 123_456}] = Repo.all(Purchase)
     end
   end
+
+  describe "the top-right menu" do
+    test "offers About, and nothing else" do
+      view = render_info(mount_pending(), {:tap, :open_menu})
+
+      labels = alerts(view) |> List.last() |> Map.get(:buttons) |> Enum.map(& &1[:label])
+
+      assert labels == ["About", "Cancel"]
+    end
+
+    test "choosing About opens it" do
+      view =
+        mount_pending()
+        |> render_info({:tap, :open_menu})
+        |> render_info({:alert, :open_about})
+
+      assert navigated_to(view) == RegularPurchasesUi.AboutScreen
+    end
+
+    # Mob has no menu primitive, so the trigger is an ordinary button. It must
+    # not be mistaken for a filter chip or a nav button by anything reading the
+    # tree, including these tests.
+    test "the trigger sits outside the chip row and the nav row" do
+      assert "⋯" in nav_labels(mount_pending())
+    end
+  end
 end

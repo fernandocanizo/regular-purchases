@@ -40,12 +40,28 @@ android {
     // __cxa_* symbols. Bumping this requires rebuilding the OTP tarballs.
     ndkVersion = '27.2.12479018'
 
+// ── App version ───────────────────────────────────────────────────────────────
+// mix.exs is the single source of truth for the version humans see. Reading it
+// here means a release cannot ship an APK labelled with a version the Elixir
+// side disagrees with.
+//
+// versionCode is NOT derived from it and must stay a literal integer below:
+// `mix mob.republish --android` rewrites that line with the regex
+// /\bversionCode\s+(\d+)/ and raises if it cannot match. It counts uploads to
+// Play, which is a different thing from a release of this app.
+def mixVersion = {
+    def mixFile = rootProject.file('../mix.exs')
+    if (!mixFile.exists()) return '0.0.0'
+    def matcher = (mixFile.getText('UTF-8') =~ /version:\s*"([^"]+)"/)
+    return matcher.find() ? matcher.group(1) : '0.0.0'
+}()
+
     defaultConfig {
         applicationId "flc.ka.regular_purchases"
         minSdk 28
         targetSdk 35
         versionCode 1
-        versionName "1.0"
+        versionName mixVersion
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 

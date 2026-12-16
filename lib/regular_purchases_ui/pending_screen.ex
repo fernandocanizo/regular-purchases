@@ -73,14 +73,27 @@ defmodule RegularPurchasesUi.PendingScreen do
   @impl Mob.Screen
   def render(assigns) do
     history = {self(), :open_history}
+    menu = {self(), :open_menu}
     items = {self(), :open_items}
     places = {self(), :open_places}
 
     ~MOB"""
     <Scroll background={:background}>
       <Column background={:background} padding={:space_md} fill_width={true}>
-        <Text text="Pending" text_size={:"2xl"} text_color={:on_surface} />
-        <Text text={month_label(@today)} text_size={:sm} text_color={:muted} padding_bottom={4} />
+        <Row fill_width={true}>
+          <Column weight={1}>
+            <Text text="Pending" text_size={:"2xl"} text_color={:on_surface} />
+            <Text text={month_label(@today)} text_size={:sm} text_color={:muted} padding_bottom={4} />
+          </Column>
+          <Button
+            text="⋯"
+            fill_width={false}
+            padding={:space_sm}
+            background={:surface}
+            text_color={:on_surface}
+            on_tap={menu}
+          />
+        </Row>
         {badge(assigns)}
         <Spacer size={16} />
         {PlaceFilter.chips(@categories, @category_id, &{self(), {:filter, &1}})}
@@ -192,6 +205,24 @@ defmodule RegularPurchasesUi.PendingScreen do
   def handle_info({:touch, {:drag, item_id, period}, %{phase: phase}}, socket)
       when phase in [:up, :cancel] do
     {:noreply, drag_end(socket, {item_id, period}, phase)}
+  end
+
+  # Mob has no menu primitive (`guides/events.md`: no "core picker, menu, or
+  # segmented-control primitive"), so this is an action sheet. Its answers are
+  # bare atoms, which is fine here and would not be for a list built from the
+  # database — see the two different pickers on the item form.
+  def handle_info({:tap, :open_menu}, socket) do
+    {:noreply,
+     Mob.Alert.action_sheet(socket,
+       buttons: [
+         [label: "About", action: :open_about],
+         [label: "Cancel", style: :cancel]
+       ]
+     )}
+  end
+
+  def handle_info({:alert, :open_about}, socket) do
+    {:noreply, push(socket, RegularPurchasesUi.AboutScreen)}
   end
 
   def handle_info({:tap, :open_history}, socket) do
