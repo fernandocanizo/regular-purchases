@@ -215,6 +215,12 @@ defmodule RegularPurchasesUi.PendingScreenTest do
   end
 
   describe "navigation" do
+    test "opens the items screen" do
+      view = render_info(mount_pending(), {:tap, :open_items})
+
+      assert navigated_to(view) == RegularPurchasesUi.ItemsScreen
+    end
+
     test "opens the places screen, handing it a way to report back" do
       view = render_info(mount_pending(), {:tap, :open_places})
 

@@ -73,7 +73,7 @@ Read from `deps/mob/` at the version in `mix.lock`, not from memory.
 - [x] T8 — `RegularPurchasesUi.Money`: parse and format cents. S8. Route: inline. Status: done, RED 0/16 then GREEN 16/16, suite 121.
 - [x] T9 — Pending screen, the new root. S4,S5,S6,S7. Route: inline. Status: done, RED 0/20 then GREEN 20/20, suite 139.
 - [x] T10 — Places screen: the categories S6 filters by. S6. Route: inline. Status: done, RED 0/16 then GREEN 16/16, suite 157.
-- [ ] T11 — Items screen and the item form, with the period and kind pickers. S1,S3,S6. Route: inline.
+- [x] T11 — Items screen and the item form, with the period and kind pickers. S1,S3,S6. Route: inline. Status: done, RED 0/37 then GREEN, suite 197.
 - [ ] T12 — History screen, purchases by period with inline price editing. S4. Route: inline.
 - [ ] T13 — Missing prices screen. S4. Route: inline.
 
@@ -221,3 +221,49 @@ button on the screen, so adding the Places nav button broke the chip test. The
 assertion now reads the chips out of the one `:wrap` node, which is what it
 meant all along — the test was coupled to the whole screen when it only cared
 about the chips.
+
+**L11 — T11, Items and the item form.** RED 0/37 then GREEN, suite 197, Credo
+clean, no compiler warnings.
+
+**Two different pickers, and the reason is the atom table.** S1's "deployable
+menu with number representing months" and the place field both need a menu that
+Mob does not have. They ended up on different primitives:
+
+* **Period** is an `Mob.Alert.action_sheet/2`. Twelve options fixed at compile
+  time, so `:period_1` … `:period_12` are compile-time atoms too.
+* **Place** is a `<Sheet>` of buttons. An action sheet answers with a bare atom
+  (`Mob.Alert`'s button table), and the number of places is unbounded, so one
+  row per place would mean minting an atom per database row. A sheet row's tag
+  is an ordinary term, so `{:pick_place, id}` costs nothing. This was a design
+  change made during implementation: the tests were written for an action sheet
+  first, and rewritten once the atom cost became clear.
+
+**The start month is a field spec §5 never mentions.** `anchor_period` is
+required by the schema, and no screen in §5 sets it, so it would have stayed at
+whatever the form defaulted to. It defaults to the current month and is shown
+**only for a `:fixed` item**, because that is the only kind where it is
+load-bearing — it decides which months a bimonthly bill falls on, and since the
+decision in L4 editing the period re-derives the whole track from it. The
+field's help text says exactly that, so the surprise in L4 is visible at the
+moment it can be caused. For a `:consumable` the first purchase makes the
+anchor irrelevant, and a field that stops mattering is a field that misleads.
+
+**`delete_item/1`'s refusal becomes a sentence.** The context returns
+`{:error, :has_purchases}`; the screen turns it into "Omega3 has purchases, so
+deleting it would take them too. Retire it instead." — naming the alternative
+rather than just refusing.
+
+**L12 — two more wrong assertions of mine, same two lessons.**
+
+1. I guessed `navigated_to/1` returns `nil` or `:popped` after a pop. It returns
+   `{:pop}` — `Mob.Socket.pop_screen/1` puts that in `nav_action`
+   (`socket.ex:217`) and `navigated_to/1` passes unknown shapes through
+   unchanged (`screen_case.ex`).
+2. I asserted the chosen period appeared in `text(view)` — the third time I have
+   made this mistake. `text/1` reads `:text` nodes only; a `<Button>` label is
+   never in it.
+
+**L13 — `mix format` rewrites the `~MOB` sigil's layout.** A multi-line
+`<Button>` with five props gets collapsed onto one line if it fits in 98
+columns, so a scripted edit that matches the pre-format text fails after the
+file has been formatted once. Match the formatted text, or format last.

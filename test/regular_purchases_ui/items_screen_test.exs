@@ -1,0 +1,156 @@
+defmodule RegularPurchasesUi.ItemsScreenTest do
+  use Mob.ScreenCase, async: false
+
+  alias RegularPurchases.Purchasing
+  alias RegularPurchasesUi.ItemFormScreen
+  alias RegularPurchasesUi.ItemsScreen
+
+  setup tags do
+    RegularPurchases.DataCase.setup_sandbox(tags)
+  end
+
+  defp item!(attrs) do
+    {:ok, item} =
+      Purchasing.create_item(
+        Map.merge(
+          %{name: "Omega3", schedule_kind: :consumable, anchor_period: ~D[2026-12-01]},
+          Map.new(attrs)
+        )
+      )
+
+    item
+  end
+
+  describe "mount" do
+    test "renders a tree the native layer can draw" do
+      item!(%{})
+
+      assert_renderable(mount_screen(ItemsScreen))
+    end
+
+    test "says so when there is nothing yet" do
+      assert text(mount_screen(ItemsScreen)) =~ "Nothing here yet"
+    end
+
+    test "shows what each item is, so the list is readable without opening it" do
+      item!(%{name: "Gas", schedule_kind: :fixed, period_months: 2})
+
+      body = text(mount_screen(ItemsScreen))
+
+      assert body =~ "Gas"
+      assert body =~ "Fixed schedule"
+      assert body =~ "every 2 months"
+    end
+
+    test "says 'every month' rather than 'every 1 months'" do
+      item!(%{name: "Omega3", period_months: 1})
+
+      assert text(mount_screen(ItemsScreen)) =~ "every month"
+    end
+
+    test "separates retired items from live ones" do
+      live = item!(%{name: "Omega3"})
+      retired = item!(%{name: "Walnuts"})
+      {:ok, _} = Purchasing.retire_item(retired)
+
+      view = mount_screen(ItemsScreen)
+
+      assert Enum.map(assigns(view).active, & &1.id) == [live.id]
+      assert Enum.map(assigns(view).retired, & &1.id) == [retired.id]
+      assert text(view) =~ "Retired"
+    end
+  end
+
+  describe "navigation" do
+    test "Add opens an empty form" do
+      view = render_info(mount_screen(ItemsScreen), {:tap, :add})
+
+      assert navigated_to(view) == ItemFormScreen
+    end
+
+    test "tapping an item opens its form" do
+      item = item!(%{})
+
+      view = render_info(mount_screen(ItemsScreen), {:tap, {:open, item.id}})
+
+      assert navigated_to(view) == ItemFormScreen
+    end
+
+    test "has a way back" do
+      labels = ItemsScreen |> mount_screen() |> find_all(:button) |> Enum.map(& &1.props[:text])
+
+      assert "Back" in labels
+    end
+  end
+
+  describe "retiring and restoring (S3)" do
+    test "retiring keeps the item and its history" do
+      item = item!(%{})
+
+      view = render_info(mount_screen(ItemsScreen), {:tap, {:retire, item.id}})
+
+      assert Purchasing.get_item!(item.id).active == false
+      assert Enum.map(assigns(view).retired, & &1.id) == [item.id]
+    end
+
+    test "restoring brings it back" do
+      item = item!(%{})
+      {:ok, _} = Purchasing.retire_item(item)
+
+      view = render_info(mount_screen(ItemsScreen), {:tap, {:restore, item.id}})
+
+      assert Purchasing.get_item!(item.id).active == true
+      assert Enum.map(assigns(view).active, & &1.id) == [item.id]
+    end
+
+    test "a change is reported to the screen below" do
+      item = item!(%{})
+
+      ItemsScreen
+      |> mount_screen(%{notify: self()})
+      |> render_info({:tap, {:retire, item.id}})
+
+      assert_received :purchasing_changed
+    end
+  end
+
+  describe "deleting" do
+    test "asks first" do
+      item = item!(%{name: "Omega3"})
+
+      view = render_info(mount_screen(ItemsScreen), {:tap, {:delete, item.id}})
+
+      assert [%{title: title}] = alerts(view)
+      assert title =~ "Omega3"
+      assert Purchasing.get_item(item.id)
+    end
+
+    test "deleting an item never bought removes it" do
+      item = item!(%{})
+
+      view =
+        ItemsScreen
+        |> mount_screen()
+        |> render_info({:tap, {:delete, item.id}})
+        |> answer_alert("Delete")
+
+      assert Purchasing.get_item(item.id) == nil
+      assert assigns(view).active == []
+    end
+
+    test "refuses once something has been bought, and explains why" do
+      item = item!(%{})
+      {:ok, _} = Purchasing.settle(%{item: item, period: ~D[2026-12-01]}, ~D[2026-12-10])
+
+      view =
+        ItemsScreen
+        |> mount_screen()
+        |> render_info({:tap, {:delete, item.id}})
+        |> answer_alert("Delete")
+
+      assert Purchasing.get_item(item.id)
+      assert text(view) =~ "has purchases"
+      assert text(view) =~ "Retire"
+    end
+  end
+end

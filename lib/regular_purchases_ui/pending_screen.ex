@@ -50,6 +50,7 @@ defmodule RegularPurchasesUi.PendingScreen do
 
   @impl Mob.Screen
   def render(assigns) do
+    items = {self(), :open_items}
     places = {self(), :open_places}
 
     ~MOB"""
@@ -63,7 +64,23 @@ defmodule RegularPurchasesUi.PendingScreen do
         <Spacer size={16} />
         {lines(assigns)}
         <Spacer size={24} />
-        <Button text="Places" background={:surface} text_color={:on_surface} on_tap={places} />
+        <Row fill_width={true}>
+          <Button
+            text="Items"
+            weight={1}
+            background={:surface}
+            text_color={:on_surface}
+            on_tap={items}
+          />
+          <Spacer size={8} />
+          <Button
+            text="Places"
+            weight={1}
+            background={:surface}
+            text_color={:on_surface}
+            on_tap={places}
+          />
+        </Row>
       </Column>
     </Scroll>
     """
@@ -96,6 +113,12 @@ defmodule RegularPurchasesUi.PendingScreen do
 
   def handle_info({:swipe_right, {:settle, item_id, period}}, socket) do
     {:noreply, settle(socket, item_id, period)}
+  end
+
+  def handle_info({:tap, :open_items}, socket) do
+    params = %{notify: self(), today: socket.assigns.today}
+
+    {:noreply, Mob.Socket.push_screen(socket, RegularPurchasesUi.ItemsScreen, params)}
   end
 
   def handle_info({:tap, :open_places}, socket) do
