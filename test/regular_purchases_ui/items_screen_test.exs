@@ -114,6 +114,29 @@ defmodule RegularPurchasesUi.ItemsScreenTest do
     end
   end
 
+  describe "passing a change further down" do
+    # The form reports to this screen, and this screen has to pass that on:
+    # Pending is two levels below and nothing re-mounts on the way back.
+    test "a change reported from the form is handed on to the screen below" do
+      ItemsScreen
+      |> mount_screen(%{notify: self()})
+      |> render_info(:purchasing_changed)
+
+      assert_received :purchasing_changed
+    end
+
+    test "the list is reloaded too, not just forwarded" do
+      view = mount_screen(ItemsScreen, %{notify: self()})
+
+      assert assigns(view).active == []
+
+      item = item!(%{})
+      view = render_info(view, :purchasing_changed)
+
+      assert Enum.map(assigns(view).active, & &1.id) == [item.id]
+    end
+  end
+
   describe "deleting" do
     test "asks first" do
       item = item!(%{name: "Omega3"})

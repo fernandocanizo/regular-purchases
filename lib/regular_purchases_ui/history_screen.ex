@@ -193,13 +193,19 @@ defmodule RegularPurchasesUi.HistoryScreen do
     end)
   end
 
+  # The period totals are computed here, not in `render/1`. `usage-rules.md`
+  # says to keep `render/1` pure, and it is called after every callback: a
+  # total computed in the heading meant one query per period on screen for
+  # every keystroke in a price field.
   defp group(socket) do
     groups =
       socket.assigns.purchases
       |> Enum.group_by(& &1.period)
       |> Enum.sort_by(fn {period, _} -> Date.to_gregorian_days(period) end, :desc)
 
-    Mob.Socket.assign(socket, :groups, groups)
+    totals = Map.new(groups, fn {period, _} -> {period, Purchasing.period_total(period)} end)
+
+    Mob.Socket.assign(socket, groups: groups, totals: totals)
   end
 
   defp notify_below(socket) do
@@ -225,18 +231,16 @@ defmodule RegularPurchasesUi.HistoryScreen do
   end
 
   defp group_nodes({period, purchases}, assigns) do
-    [heading(period) | Enum.map(purchases, &row(&1, assigns))]
+    total = Map.get(assigns.totals, period, 0)
+
+    [heading(period, total) | Enum.map(purchases, &row(&1, assigns))]
   end
 
-  defp heading(period) do
+  defp heading(period, total) do
     ~MOB"""
     <Row id={"head-" <> Date.to_iso8601(period)} fill_width={true} padding_top={12}>
       <Text text={month_label(period)} weight={1} text_size={:sm} text_color={:primary} />
-      <Text
-        text={Money.format(Purchasing.period_total(period))}
-        text_size={:sm}
-        text_color={:primary}
-      />
+      <Text text={Money.format(total)} text_size={:sm} text_color={:primary} />
     </Row>
     """
   end

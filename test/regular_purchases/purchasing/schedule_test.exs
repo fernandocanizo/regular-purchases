@@ -8,7 +8,7 @@ defmodule RegularPurchases.Purchasing.ScheduleTest do
 
   alias RegularPurchases.Purchasing.Schedule
 
-  defp item(attrs \\ []) do
+  defp item(attrs) do
     Enum.into(attrs, %{
       id: 1,
       name: "Thing",

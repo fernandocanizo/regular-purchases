@@ -76,6 +76,22 @@ defmodule RegularPurchasesUi.HistoryScreenTest do
     end
   end
 
+  describe "render/1 is pure" do
+    # `usage-rules.md`: "Keep render/1 pure." The period totals used to be
+    # computed inside the heading, so every keystroke in a price field fired one
+    # query per period on screen.
+    test "the totals are in assigns, not computed while rendering" do
+      item = item!("Omega3")
+      settle!(item, ~D[2026-12-01], amount_cents: 1250)
+      settle!(item, ~D[2026-11-01], amount_cents: 300)
+
+      assert assigns(mount_screen(HistoryScreen)).totals == %{
+               ~D[2026-12-01] => 1250,
+               ~D[2026-11-01] => 300
+             }
+    end
+  end
+
   describe "editing a price (S4)" do
     test "the field starts at the stored amount" do
       purchase = settle!(item!("Omega3"), ~D[2026-12-01], amount_cents: 1250)

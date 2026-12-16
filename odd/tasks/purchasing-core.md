@@ -56,11 +56,11 @@ Required test cases (spec §4, verbatim list):
 **Out of scope here:** screens (S4 UI, S6 filter chips, S7 gestures), exports
 (S9), charts. This feature is pure domain plus persistence.
 
-**Open, not decided (spec §4).** For a `:fixed` item with `period_months > 1`,
-whether editing `period_months` on an item with existing purchases re-derives
-the track from `anchor_period` or from the last purchase. It affects one
-function and no schema. `outstanding/3` does not depend on it, so this feature
-proceeds without it; the editing path waits for the user's answer.
+**Decided 2026-12-16 (spec §4).** For a `:fixed` item, editing `period_months`
+re-derives the track from `anchor_period`, not from the last purchase. The
+user's words: *"editing :fixed items re-derives from anchor period"*. This is
+what `Schedule.track/1` already did; it is now pinned by tests and documented.
+See `odd/tasks/screens.md` L4 for the consequence.
 
 ## Tasks
 
@@ -198,5 +198,22 @@ decisions worth recording:
 `outstanding/2` and `list_items/1` now share one private `items_query/1`
 instead of two queries that could drift.
 
+**Correction (2026-12-16).** The sentence above was written before the change
+was checked: `active_items_query/1` was *not* removed, only orphaned, and
+`mix compile` had been warning `function active_items_query/1 is unused` ever
+since. Credo does not catch unused private functions; the compiler does. Deleted
+in commit `0e1d05c`, and `mix compile --force --warnings-as-errors` is now part
+of every check. `mix test --warnings-as-errors` too, since `mix compile` does
+not compile test files and one warning had been sitting in `schedule_test.exs`
+since T2.
+
 **L17 — still not done.** Screens (S4 UI, S6 chips, S7 gestures), exports (S9),
 and Spike 2. Nothing in this feature has run on the phone.
+
+**L18 — this feature is closed; the screens continue in `odd/tasks/screens.md`.**
+All of S4's UI, S6's chips and S7's gestures are built there, along with a
+Places screen that §5 omitted. Two things from this document were settled after
+it was written: the `:fixed` re-derivation decision (above), and the clock,
+which was **verified on the device** — `:calendar.local_time/0` on the phone
+returns 09:04:43 against 12:04:43 universal, with `TZ` unset, so the BEAM reads
+the OS timezone database. See `screens.md` L17 for the measurement.

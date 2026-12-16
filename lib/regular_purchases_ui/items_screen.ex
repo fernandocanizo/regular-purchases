@@ -118,7 +118,10 @@ defmodule RegularPurchasesUi.ItemsScreen do
     {:noreply, Mob.Socket.assign(socket, :pending_delete, nil)}
   end
 
-  def handle_info(:purchasing_changed, socket), do: {:noreply, load(socket)}
+  # The form reports here, and this has to go further down: Pending is below and
+  # nothing re-mounts on the way back, so a newly added item would not appear
+  # there until something else happened to reload it.
+  def handle_info(:purchasing_changed, socket), do: {:noreply, changed(socket)}
 
   def handle_info({:tap, :back}, socket), do: {:noreply, Mob.Socket.pop_screen(socket)}
 

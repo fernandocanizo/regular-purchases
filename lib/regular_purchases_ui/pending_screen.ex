@@ -19,13 +19,22 @@ defmodule RegularPurchasesUi.PendingScreen do
   as an ISO string rather than a `Date`, because a tag is matched by equality
   and a flat string is the simplest thing that is stable across renders.
 
-  ## Dates
+  ## Dates, and why the clock is read again every time
 
-  `today` arrives as a mount param so tests do not depend on the calendar, and
-  falls back to `RegularPurchases.Clock.today/0` on device. It is also what is
-  recorded as `purchased_on`: the line's period is the *obligation*, the day the
-  purchase happened is today, and conflating them would file December's shopping
-  under November.
+  This screen is the root, and `guides/navigation.md` says a screen "stays alive
+  with its state" — nothing ever re-mounts it. Android also keeps the BEAM
+  running in the background. So a date read once in `mount/3` is wrong the next
+  day: an app opened on 31 December and used on 2 January would record
+  `purchased_on` as 31 December and never show January's lines.
+
+  The mount param is therefore a *clock source*, not a date. `load/1` resolves
+  it on every reload, and `:did_become_active` from `Mob.Device` triggers one
+  when the app returns to the foreground. A `Date` may be passed instead of a
+  module to freeze it, which is what most tests do.
+
+  Today is also what is recorded as `purchased_on`: the line's period is the
+  *obligation*, the day the purchase happened is today, and conflating them
+  would file December's shopping under November.
   """
   use Mob.Screen
 
@@ -35,10 +44,12 @@ defmodule RegularPurchasesUi.PendingScreen do
 
   @impl Mob.Screen
   def mount(params, _session, socket) do
+    subscribe_to_app_events()
+
     socket =
       socket
       |> Mob.Socket.assign(
-        today: Map.get(params, :today) || Clock.today(),
+        clock: Map.get(params, :clock) || Map.get(params, :today) || Clock,
         category_id: nil,
         prices: %{},
         price_errors: MapSet.new()
@@ -46,6 +57,16 @@ defmodule RegularPurchasesUi.PendingScreen do
       |> load()
 
     {:ok, socket}
+  end
+
+  # `Mob.Device` fans OS events out by category; `:app` carries
+  # `:did_become_active`, which Android raises from `MainActivity.onResume`.
+  # It is a GenServer that is not running under `Mob.ScreenCase`, so a test
+  # mount must not die on its absence.
+  defp subscribe_to_app_events do
+    if Process.whereis(Mob.Device), do: Mob.Device.subscribe([:app])
+  catch
+    :exit, _not_running -> :ok
   end
 
   @impl Mob.Screen
@@ -102,10 +123,7 @@ defmodule RegularPurchasesUi.PendingScreen do
     {:noreply, socket |> Mob.Socket.assign(:category_id, nil) |> load()}
   end
 
-  def handle_info({:tap, {:filter, name}}, socket) when is_binary(name) do
-    category = Enum.find(socket.assigns.categories, &(&1.name == name))
-    id = if category, do: category.id
-
+  def handle_info({:tap, {:filter, id}}, socket) do
     {:noreply, socket |> Mob.Socket.assign(:category_id, id) |> load()}
   end
 
@@ -147,6 +165,12 @@ defmodule RegularPurchasesUi.PendingScreen do
     {:noreply, load(socket)}
   end
 
+  # Back in the foreground, possibly days later: the date and the lines both
+  # need rereading. See the moduledoc on why nothing re-mounts.
+  def handle_info({:mob_device, :did_become_active}, socket) do
+    {:noreply, load(socket)}
+  end
+
   def handle_info({:change, {:price, item_id, period}, text}, socket) do
     key = {item_id, period}
 
@@ -169,7 +193,7 @@ defmodule RegularPurchasesUi.PendingScreen do
     with {:ok, amount_cents} <- Money.parse(typed),
          %{} = line <- find_line(socket, item_id, period),
          {:ok, _purchase} <-
-           Purchasing.settle(line, socket.assigns.today, amount_cents: amount_cents) do
+           Purchasing.settle(line, read_today(socket), amount_cents: amount_cents) do
       socket
       |> Mob.Socket.update(:prices, &Map.delete(&1, key))
       |> load()
@@ -185,7 +209,7 @@ defmodule RegularPurchasesUi.PendingScreen do
   # change back (nothing re-mounts on pop) and the date this screen is working
   # from, so a test that fixes `today` fixes it for the whole stack.
   defp push(socket, screen) do
-    Mob.Socket.push_screen(socket, screen, %{notify: self(), today: socket.assigns.today})
+    Mob.Socket.push_screen(socket, screen, %{notify: self(), today: read_today(socket)})
   end
 
   defp find_line(socket, item_id, period) do
@@ -195,14 +219,30 @@ defmodule RegularPurchasesUi.PendingScreen do
   end
 
   defp load(socket) do
-    opts = if socket.assigns.category_id, do: [category_id: socket.assigns.category_id], else: []
+    categories = Purchasing.list_categories()
+
+    # A place deleted on another screen must not leave this one filtered by
+    # something that no longer exists: that reads as "nothing pending" with no
+    # chip highlighted, which is a lie.
+    category_id =
+      if Enum.any?(categories, &(&1.id == socket.assigns.category_id)),
+        do: socket.assigns.category_id
+
+    opts = if category_id, do: [category_id: category_id], else: []
+    today = read_today(socket)
 
     Mob.Socket.assign(socket,
-      lines: Purchasing.outstanding(socket.assigns.today, opts),
-      categories: Purchasing.list_categories(),
+      today: today,
+      category_id: category_id,
+      lines: Purchasing.outstanding(today, opts),
+      categories: categories,
       missing_count: Purchasing.count_missing_prices()
     )
   end
+
+  # The clock source is a module on device and usually a frozen `Date` in tests.
+  defp read_today(%{assigns: %{clock: %Date{} = frozen}}), do: frozen
+  defp read_today(%{assigns: %{clock: module}}), do: module.today()
 
   # ── pieces of the tree ─────────────────────────────────────────────────────
 
@@ -238,7 +278,9 @@ defmodule RegularPurchasesUi.PendingScreen do
 
     named =
       Enum.map(assigns.categories, fn category ->
-        chip(category.name, category.name, category.id == assigns.category_id)
+        # Tagged by id, not name: two places may share a name, and a tag is
+        # matched by equality.
+        chip(category.name, category.id, category.id == assigns.category_id)
       end)
 
     %{

@@ -74,6 +74,26 @@ defmodule RegularPurchasesUi.MoneyTest do
       assert Money.parse("12,") == :error
     end
 
+    test "a whole part that is not grouped consistently" do
+      # If a separator is acting as a thousands separator, the whole-number part
+      # has to be grouped properly: 1-3 digits, then groups of exactly 3, all
+      # with the same character. Otherwise the string is a typo, and guessing at
+      # it is how a wrong price gets saved without complaint.
+      assert Money.parse("1.2.3") == :error
+      assert Money.parse("12.50.3") == :error
+      assert Money.parse("1.23,45") == :error
+      assert Money.parse("1234.567") == :error
+      assert Money.parse("12.3456,78") == :error
+    end
+
+    test "three decimals after a separator that is not the grouping character" do
+      # "1.234,567" groups with '.', so the ',' is the decimal point, and three
+      # digits after a decimal point is one too many. Reading it as a thousands
+      # separator instead would turn 1234.567 into 1,234,567.00.
+      assert Money.parse("1.234,567") == :error
+      assert Money.parse("1,234.567") == :error
+    end
+
     test "anything that is not a number" do
       assert Money.parse("abc") == :error
       assert Money.parse("12abc") == :error

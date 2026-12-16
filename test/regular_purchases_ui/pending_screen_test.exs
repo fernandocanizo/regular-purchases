@@ -237,6 +237,76 @@ defmodule RegularPurchasesUi.PendingScreenTest do
     end
   end
 
+  describe "the clock keeps moving (the root screen never re-mounts)" do
+    # Android keeps the BEAM alive in the background and nothing re-mounts the
+    # root screen, so a `today` read once at mount is simply wrong the next day.
+    alias RegularPurchases.FakeClock
+
+    test "a tick records the date it actually happened, not the launch date" do
+      FakeClock.set(~D[2026-12-31])
+      item = item!(%{name: "Omega3", anchor_period: ~D[2026-12-01]})
+
+      view = mount_screen(PendingScreen, %{clock: FakeClock})
+
+      assert assigns(view).today == ~D[2026-12-31]
+
+      # The app sat in the background over new year.
+      FakeClock.set(~D[2027-01-02])
+
+      view = render_info(view, {:change, tag(item, ~D[2026-12-01]), true})
+
+      assert [%Purchase{purchased_on: ~D[2027-01-02], period: ~D[2027-01-01]}] =
+               Repo.all(Purchase)
+
+      assert assigns(view).today == ~D[2027-01-02]
+    end
+
+    test "a fixed item still settles the period named on its line" do
+      FakeClock.set(~D[2026-12-31])
+      item = item!(%{name: "Gas", schedule_kind: :fixed, anchor_period: ~D[2026-11-01]})
+
+      view = mount_screen(PendingScreen, %{clock: FakeClock})
+      FakeClock.set(~D[2027-01-02])
+
+      render_info(view, {:change, tag(item, ~D[2026-11-01]), true})
+
+      assert [%Purchase{period: ~D[2026-11-01], purchased_on: ~D[2027-01-02]}] =
+               Repo.all(Purchase)
+    end
+
+    test "coming back to the foreground reloads, so the new month's lines appear" do
+      FakeClock.set(~D[2026-12-31])
+      item!(%{name: "Gas", schedule_kind: :fixed, anchor_period: ~D[2026-12-01]})
+
+      view = mount_screen(PendingScreen, %{clock: FakeClock})
+
+      assert Enum.map(assigns(view).lines, & &1.period) == [~D[2026-12-01]]
+
+      FakeClock.set(~D[2027-01-02])
+      view = render_info(view, {:mob_device, :did_become_active})
+
+      assert Enum.map(assigns(view).lines, & &1.period) == [~D[2026-12-01], ~D[2027-01-01]]
+    end
+  end
+
+  describe "a filter whose place disappears" do
+    test "falls back to showing everything, rather than an empty list" do
+      {:ok, category} = Purchasing.create_category(%{name: "Farmacy"})
+      item!(%{name: "Omega3", category_id: category.id})
+      item!(%{name: "Walnuts"})
+
+      view = render_info(mount_pending(), {:tap, {:filter, category.id}})
+
+      assert Enum.map(assigns(view).lines, & &1.item.name) == ["Omega3"]
+
+      {:ok, _} = Purchasing.delete_category(category)
+      view = render_info(view, :purchasing_changed)
+
+      assert assigns(view).category_id == nil
+      assert Enum.map(assigns(view).lines, & &1.item.name) == ["Omega3", "Walnuts"]
+    end
+  end
+
   describe "navigation" do
     test "opens the history screen" do
       view = render_info(mount_pending(), {:tap, :open_history})
@@ -286,28 +356,27 @@ defmodule RegularPurchasesUi.PendingScreenTest do
       assert chip_labels(mount_pending()) == ["All", "Farmacy"]
     end
 
-    test "picking a chip narrows the list to that place" do
-      view = render_info(mount_pending(), {:tap, {:filter, "Farmacy"}})
+    test "picking a chip narrows the list to that place", %{farmacy: farmacy} do
+      view = render_info(mount_pending(), {:tap, {:filter, farmacy.id}})
 
       assert Enum.map(assigns(view).lines, & &1.item.name) == ["Omega3"]
     end
 
-    test "picking All again shows everything" do
+    test "picking All again shows everything", %{farmacy: farmacy} do
       view =
         mount_pending()
-        |> render_info({:tap, {:filter, "Farmacy"}})
+        |> render_info({:tap, {:filter, farmacy.id}})
         |> render_info({:tap, {:filter, :all}})
 
       assert Enum.map(assigns(view).lines, & &1.item.name) == ["Omega3", "Walnuts"]
     end
 
-    test "the chosen chip survives settling something" do
-      %{farmacy: farmacy} = %{farmacy: Purchasing.list_categories() |> List.first()}
+    test "the chosen chip survives settling something", %{farmacy: farmacy} do
       item = Enum.find(Purchasing.list_items(), &(&1.category_id == farmacy.id))
 
       view =
         mount_pending()
-        |> render_info({:tap, {:filter, "Farmacy"}})
+        |> render_info({:tap, {:filter, farmacy.id}})
         |> render_info({:change, tag(item, ~D[2026-12-01]), true})
 
       assert assigns(view).category_id == farmacy.id

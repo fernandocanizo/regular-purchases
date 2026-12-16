@@ -12,12 +12,21 @@ defmodule RegularPurchasesUi.Money do
 
   ## Reading what someone typed
 
-  One rule decides every input, and it is the reason this module exists rather
-  than a `String.to_float/1` call:
+  Two rules decide every input, and they are the reason this module exists
+  rather than a `String.to_float/1` call.
+
+  **Which separator is the decimal point:**
 
   > A **final** separator followed by one or two digits is the decimal point.
   > A final separator followed by exactly three digits is a thousands
-  > separator.
+  > separator — unless an earlier separator used a *different* character, in
+  > which case the final one is the decimal point and three digits after it is
+  > one too many.
+
+  **And the whole-number part has to be grouped properly:** either plain digits
+  with no separators at all, or 1–3 digits followed by groups of exactly three,
+  all using the same character. `1.234,56` and `1,234.56` pass; `1.2.3`,
+  `12.50.3` and `1234.567` do not.
 
   Both `.` and `,` are accepted in either role. That is not sloppiness: an
   Android decimal keyboard offers whichever separator the system locale
@@ -25,9 +34,11 @@ defmodule RegularPurchasesUi.Money do
   printed on it. `12,50` and `12.50` are both twelve-fifty; `12.500` and
   `12,500` are both twelve thousand five hundred.
 
-  Three things are refused rather than guessed at: more than two decimals
-  (cents are the smallest unit there is), a negative amount, and a trailing
-  separator, which is a half-typed number rather than a value.
+  Everything else is refused rather than guessed at: more than two decimals
+  (cents are the smallest unit there is), a negative amount, a trailing
+  separator, and any grouping that does not hold together. The second rule was
+  added after the first version read `1.2.3` as `12,30` — a typo saved as a
+  price, silently, which is the one failure a price field must not have.
 
   ## Writing it back out
 
@@ -89,37 +100,66 @@ defmodule RegularPurchasesUi.Money do
     end
   end
 
-  # The regex above has already proved the string is digits and separators,
-  # with no two separators adjacent and none trailing. All that is left is to
-  # decide whether the last separator is a decimal point or a thousands mark,
-  # which is purely a question of how many digits follow it.
+  # The regex above has already proved the string is digits and separators, with
+  # no two separators adjacent and none trailing. All that is left is to decide
+  # whether the last separator is a decimal point or a thousands mark.
   defp split_on_last_separator(text) do
-    case Regex.run(~r/\A(.*)[.,](\d+)\z/, text) do
+    case Regex.run(~r/\A(.*)([.,])(\d+)\z/, text) do
       nil -> whole_units(text)
-      [_, head, tail] when byte_size(tail) <= 2 -> combine(head, tail)
-      [_, _head, tail] when byte_size(tail) == 3 -> whole_units(text)
+      [_, head, _sep, tail] when byte_size(tail) <= 2 -> combine(head, tail)
+      [_, head, sep, tail] when byte_size(tail) == 3 -> three_digit_tail(text, head, sep)
       _more_than_three -> :error
     end
   end
 
-  defp whole_units(text), do: {:ok, digits_only(text) * @cents_per_unit}
+  # Three digits after the final separator are ambiguous on their own. An
+  # earlier separator settles it: if it is a different character, the two are
+  # playing different roles, so the final one is the decimal point — and three
+  # digits after a decimal point is one too many. "1.234,567" is a typo, not a
+  # million and a quarter.
+  defp three_digit_tail(text, head, sep) do
+    case grouping_separator(head) do
+      nil -> whole_units(text)
+      ^sep -> whole_units(text)
+      _different_character -> :error
+    end
+  end
+
+  defp grouping_separator(head) do
+    head |> String.graphemes() |> Enum.find(&(&1 in [".", ","]))
+  end
+
+  # A whole number, grouped or not: either plain digits, or 1-3 digits followed
+  # by groups of exactly three, all with the same separator.
+  defp whole_units(text) do
+    with {:ok, digits} <- whole_digits(text) do
+      {:ok, digits * @cents_per_unit}
+    end
+  end
 
   defp combine(head, tail) do
-    sub = tail |> String.pad_trailing(2, "0") |> String.to_integer()
+    with {:ok, digits} <- whole_digits(head) do
+      sub = tail |> String.pad_trailing(2, "0") |> String.to_integer()
 
-    {:ok, digits_only(head) * @cents_per_unit + sub}
+      {:ok, digits * @cents_per_unit + sub}
+    end
+  end
+
+  # An empty head is the ".5" case: no whole part at all, which is zero units.
+  defp whole_digits(""), do: {:ok, 0}
+
+  defp whole_digits(text) do
+    cond do
+      Regex.match?(~r/\A\d+\z/, text) -> {:ok, String.to_integer(text)}
+      Regex.match?(~r/\A\d{1,3}(\.\d{3})+\z/, text) -> {:ok, ungrouped(text)}
+      Regex.match?(~r/\A\d{1,3}(,\d{3})+\z/, text) -> {:ok, ungrouped(text)}
+      true -> :error
+    end
   end
 
   # Thousands separators carry no value, so they come out before the digits are
-  # read. This cannot fail: `parse_stripped/1`'s regex has already proved the
-  # string is digits and separators. An empty result is the ".5" case, where
-  # there is no whole part at all.
-  defp digits_only(text) do
-    case String.replace(text, [".", ","], "") do
-      "" -> 0
-      digits -> String.to_integer(digits)
-    end
-  end
+  # read.
+  defp ungrouped(text), do: text |> String.replace([".", ","], "") |> String.to_integer()
 
   # ── formatting ─────────────────────────────────────────────────────────────
 

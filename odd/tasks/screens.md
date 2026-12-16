@@ -351,3 +351,47 @@ follows the phone. Recorded in the moduledoc as verified, with the measurement.
 What this does **not** prove: the screens themselves, since the APK on the phone
 is the old build. The probe measured OTP and Android behaviour, not this
 branch's code.
+
+**L18 — a review pass found three real defects in work already committed.**
+All three would have shipped. Each was reproduced before being believed, and
+each is now pinned by a test.
+
+1. **`Money.parse/1` never checked the whole-number part.** `"1.2.3"` parsed to
+   `12,30`, `"12.50.3"` to `1.250,30`, `"1.23,45"` to `123,45` and `"1.234,567"`
+   to `1.234.567,00`. Every one of those is a typo accepted as a price, which is
+   precisely the failure the module's own docs called unacceptable. The rule now
+   has a second half: if a separator is acting as a thousands separator, the
+   whole part must be grouped properly — 1–3 digits, then groups of exactly
+   three, all with the same character — and a final separator that *differs*
+   from the grouping character is the decimal point, so three digits after it is
+   one too many.
+
+2. **`today` was frozen at mount on a screen that never re-mounts.** Verified
+   earlier in L9 that popping back does not re-mount, and Android keeps the BEAM
+   alive in the background — so an app opened on 31 December and used on 2
+   January would record `purchased_on` as 31 December, settle a consumable into
+   December, and never show January's lines. The exact bug `Clock` was written
+   to prevent, one scale worse. The mount param is now a *clock source*,
+   resolved on every `load/1`; a `Date` may be passed instead of a module to
+   freeze it, which is what most tests do. `Mob.Device.subscribe([:app])`
+   delivers `{:mob_device, :did_become_active}` from Android's
+   `MainActivity.onResume`, so returning to the foreground reloads. Tested with
+   a fake clock in the process dictionary, moved across a year boundary.
+
+3. **`ItemsScreen` swallowed `:purchasing_changed`.** The form reported up to
+   Items, and Items only reloaded itself. Pending → Items → Add → Save → Back
+   therefore showed a Pending list without the new item. It now forwards.
+
+**Also fixed in the same pass:** `HistoryScreen` computed period totals inside
+`render/1`, so every keystroke in a price field fired one query per period on
+screen — `usage-rules.md` says to keep `render/1` pure, and it is called after
+every callback. Totals move to assigns. Filter chips were tagged by category
+*name*, which two places could share; now by id. And a filter whose place is
+deleted elsewhere now falls back to showing everything, instead of an empty list
+with no chip highlighted.
+
+**L19 — what the checks do and do not cover.** `mix compile --warnings-as-errors`
+does **not** compile test files: a warning had been sitting in
+`schedule_test.exs` since T2. `mix test --warnings-as-errors` is now part of the
+check set too. Final state: **250 tests passing**, `mix credo --strict` with no
+issues, no compiler warnings in either environment, authored files formatted.
