@@ -395,3 +395,19 @@ does **not** compile test files: a warning had been sitting in
 `schedule_test.exs` since T2. `mix test --warnings-as-errors` is now part of the
 check set too. Final state: **250 tests passing**, `mix credo --strict` with no
 issues, no compiler warnings in either environment, authored files formatted.
+
+**L20 — native review assessment, recorded not skipped.**
+`gentle-ai review mode status` → on (decided by global).
+`gentle-ai review assess --base-ref 4f47dc2 --committed-only --json` over the
+whole branch → `risk: medium`, one reason (`executable_change` on
+`lib/regular_purchases/app.ex`), 30 paths / 4507 lines, **`review_due: false`,
+`review_due_reason: under_budget`**. Medium / under-budget is not auto-reviewed:
+it stays pending until a high-risk commit or until the user asks, so no review
+was started.
+
+No commit on this branch names a high-risk item, so none was escalated: no
+migration or change to stored data, no auth or secrets, no public API or config
+format others consume, no concurrency, nothing in the installer/release/CI path
+(`app.ex` changed which screen is root, which is app behaviour rather than
+delivery tooling), and every change is covered by tests. `Risk: none` for the
+branch.
